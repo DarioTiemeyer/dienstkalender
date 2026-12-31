@@ -60,14 +60,17 @@ window.zeit = { calc, ring, rows, sum };
 const eur = n => (Math.round(n * 100 + 1e-6) / 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
 const hrs = n => (Math.round(n * 100) / 100).toLocaleString('de-DE', { maximumFractionDigits: 2 });
 const rng = (s, e) => s ? `${s}–${e || 'offen'}` : 'Zeit offen';
-let zm = '', zp = me, edit = '';
+let zm = '', zp = me, zr = false, edit = '';
+const hasRing = p => !!DK.ring?.[p];
+/* Wer einen Lohn hinterlegt hat, sieht den Nürburgring nur im eigenen Reiter */
+const mine = () => rows(zm, zp).filter(r => zr ? !paid(r.x.t) : paid(r.x.t) || !hasRing(zp));
 const id = r => r.d + '|' + r.key;
 
 $('bStamp').innerHTML = ico('clock', 20) + '<span>Dienstzeiten</span>';
 $('bStamp').onclick = () => {
-  if (!can()) return; zm = ym; zp = me; edit = '';
-  open('zeit', 'Dienstzeiten', `${seg('zP', PS.slice(0, 2), zp)}<div class="zm"><button class="ib" id="zV" aria-label="Voriger Monat">${ico('prev', 24)}</button><h3 id="zM" aria-live="polite"></h3><button class="ib" id="zN" aria-label="Nächster Monat">${ico('next', 24)}</button></div><div id="zL"></div>`);
-  segOn('zP', v => { zp = v; edit = ''; list(); });
+  if (!can()) return; zm = ym; zp = me; zr = false; edit = '';
+  open('zeit', 'Dienstzeiten', `${seg('zP', [...PS.slice(0, 2), ...(hasRing('d') ? [['r', 'Nürburgring']] : [])], zp)}<div class="zm"><button class="ib" id="zV" aria-label="Voriger Monat">${ico('prev', 24)}</button><h3 id="zM" aria-live="polite"></h3><button class="ib" id="zN" aria-label="Nächster Monat">${ico('next', 24)}</button></div><div id="zL"></div>`);
+  segOn('zP', v => { zr = v === 'r'; zp = zr ? 'd' : v; edit = ''; list(); });
   $('zV').onclick = () => { zm = shiftM(zm, -1); edit = ''; list(); }; $('zN').onclick = () => { zm = shiftM(zm, 1); edit = ''; list(); };
   $('zL').onclick = click; list(); $('zL').querySelector('.now')?.scrollIntoView({ block: 'center' });
 };
@@ -77,30 +80,50 @@ window.zeitList = () => { if (!edit) list(); };
 function row(r) {
   const t = typ(r.x.t), c = safeC(t.c), P = sum(r.P).e, A = sum(r.A).e, z = paid(r.x.t), open_ = edit === id(r), due = r.d <= today();
   const ist = !r.i ? (due ? '<em>Eintragen</em>' : '<span class="dim">–</span>') : r.i.x ? 'Ausgefallen' : rng(r.i.s, r.i.e);
-  const known = r.gone || block(r.x), euro = !z && !(DK.ring?.[zp] && (r.P.length || r.A.length || r.i)) ? '<span class="dim">–</span>' : r.i ? `<b>${eur(A)}</b>${!r.gone && known && eur(A) !== eur(P) ? `<small>geplant ${eur(P)}</small>` : ''}` : `<span class="dim">${known ? eur(P) : '–'}</span>`, unit = !z && (r.P.length || r.A.length) ? '<small>Lohn</small>' : '';
+  const known = r.gone || block(r.x), euro = !z && !(DK.ring?.[zp] && (r.P.length || r.A.length || r.i)) ? '<span class="dim">–</span>' : r.i ? `<b>${eur(A)}</b>${!r.gone && known && eur(A) !== eur(P) ? `<small>geplant ${eur(P)}</small>` : ''}` : `<span class="dim">${known ? eur(P) : '–'}</span>`;
   const note = [r.gone ? 'Nicht mehr im Dienstplan' : '', !r.own ? 'Dienst aus dem Vormonat, hier zählt der Teil ab Mitternacht' : r.later > .004 ? `${eur(r.later)} zählen im Folgemonat` : ''].filter(Boolean).join('. ');
-  return `<div class="zr${open_ ? ' on' : ''}${r.d === today() ? ' now' : ''}"${r.d === today() ? ' aria-current="date"' : ''}><button class="zb" data-id="${esc(id(r))}" aria-expanded="${open_}"><span class="zd">${WD[wd(r.d)]}<b>${+r.d.slice(8)}.</b></span><span><span class="zk" style="--c:${c}">${esc(r.x.n || t.k)}</span><small>${r.gone ? '' : rng(r.x.s, r.x.e)}</small></span><span class="zi">${ist}</span><span class="ze">${euro}${unit}</span></button>${note ? `<p class="zn">${note}</p>` : ''}${open_ ? form(r) : ''}</div>`;
+  return `<div class="zr${open_ ? ' on' : ''}${r.d === today() ? ' now' : ''}"${r.d === today() ? ' aria-current="date"' : ''}><button class="zb" data-id="${esc(id(r))}" aria-expanded="${open_}"><span class="zd">${WD[wd(r.d)]}<b>${+r.d.slice(8)}.</b></span><span><span class="zk" style="--c:${c}">${esc(r.x.n || t.k)}</span><small>${r.gone ? '' : rng(r.x.s, r.x.e)}</small></span><span class="zi">${ist}</span><span class="ze">${euro}</span></button>${note ? `<p class="zn">${note}</p>` : ''}${open_ ? form(r) : ''}</div>`;
 }
 /* Heute ohne Dienst: eigene Zeile, damit der Tag trotzdem zu finden ist */
 const free = T => `<div class="zr now" aria-current="date"><div class="zb"><span class="zd">${WD[wd(T)]}<b>${+T.slice(8)}.</b></span><span class="dim">${esc(duty(T, zp)[0] ? typ(duty(T, zp)[0].t).n : 'Kein Dienst')}</span></div></div>`;
 function days(R) {
-  const T = today(), H = R.map(row); if (T.slice(0, 7) !== zm || R.some(r => r.d === T)) return H.join('');
+  const T = today(), H = R.map(row); if (zr || T.slice(0, 7) !== zm || R.some(r => r.d === T)) return H.join('');
   const i = R.findIndex(r => r.d > T); H.splice(i < 0 ? H.length : i, 0, free(T)); return H.join('');
 }
 const form = r => { const v = r.i && !r.i.x ? r.i : r.x;
   return `<div class="zf"><div class="two"><label>Tatsächlicher Beginn<input type="time" id="zS" value="${esc(v.s)}"></label><label>Tatsächliches Ende<input type="time" id="zE" value="${esc(v.e)}"></label></div><p class="err" id="zX" role="alert" hidden></p><button class="go" data-a="save">Speichern</button><div class="two">${r.gone ? '' : '<button class="se" data-a="off">Ausgefallen</button>'}${r.i ? '<button class="del" data-a="del">Eintrag löschen</button>' : ''}</div></div>`; };
+const line = (n, x, y, c = '') => `<div class="zt ${c}"><span>${n}</span><span>${x}</span><span>${y}</span></div>`;
+const head = c => `<div class="zh"><span>Tag</span><span>Dienst</span><span>Tatsächlich</span><span>${c}</span></div>`;
+/* Kurzfristige Beschäftigung: höchstens 70 Arbeitstage im Vertragszeitraum */
+const MAXD = 70;
+function ringDays(p) {
+  const V = DK.ring[p], T = today(); let done = 0, plan = 0;
+  for (let d = V.von; d <= V.bis && d < '9999'; d = plus(d, 1)) {
+    const I = istOf(d, p), K = Object.keys(I).filter(k => k.startsWith('nr')), D = duty(d, p).filter(x => !paid(x.t)).length;
+    if (K.some(k => !I[k].x)) done++; else if (D > K.length) d < T ? done++ : plan++;
+  }
+  return { done, plan };
+}
+function ringList(R) {
+  const P = R.flatMap(r => r.P), A = R.flatMap(r => r.A), V = DK.ring[zp], { done, plan } = ringDays(zp), all = done + plan, pc = n => Math.min(100, n / MAXD * 100), of = (L, k) => sum(L.filter(q => q.k === k));
+  const open_ = R.filter(r => r.own && !r.gone && !r.i && !block(r.x)).length, no = R.length && (plus(shiftM(zm, 1) + '-01', -1) < V.von || zm + '-01' > V.bis);
+  $('zL').innerHTML = `${R.length ? `<section class="zs zo">${line('', 'Voraussichtlich', 'Tatsächlich', 'zq')}${line('Lohn', eur(sum(P).e), eur(sum(A).e), 'zg')}${RCAT.map(([k, n]) => [n, of(P, k), of(A, k)]).filter(x => x[1].h || x[2].h).map(x => line(x[0], eur(x[1].e), eur(x[2].e))).join('')}${line('Stunden', hrs(of(P, 'base').h), hrs(of(A, 'base').h))}<p>Beträge brutto.${no ? ' Für diesen Monat ist kein Lohn hinterlegt.' : ''}${open_ ? ` Bei ${open_ === 1 ? 'einem Dienst' : open_ + ' Diensten'} fehlt noch die Uhrzeit.` : ''}</p></section>` : ''}
+   <section class="zs zo"><div class="zy"><b>${done} von ${MAXD} Arbeitstagen</b><span>${V.von.slice(0, 4)}</span></div><div class="zp" aria-hidden="true"><i style="width:${pc(done)}%"></i><i style="width:${Math.min(100 - pc(done), pc(plan))}%"></i></div><p>${plan ? `${plan} weitere geplant, dann ${all < MAXD ? `${MAXD - all === 1 ? 'bleibt 1 Tag' : `bleiben ${MAXD - all} Tage`}` : 'ist die Grenze erreicht'}.` : `Noch ${Math.max(0, MAXD - done)} frei.`}</p>${all > MAXD ? `<p class="w">Das sind ${all - MAXD} mehr als erlaubt.</p>` : ''}</section>
+   ${R.length ? head('Lohn') + days(R) : `<p class="dim">Im ${MON[zm.slice(5) - 1]} sind keine Dienste am Nürburgring eingetragen.</p>`}`;
+}
 function list() {
-  const R = rows(zm, zp), own = R.filter(r => r.own && !r.gone), Z = R.filter(r => paid(r.x.t)), N = R.filter(r => !paid(r.x.t)), P = Z.flatMap(r => r.P), A = Z.flatMap(r => r.A), NP = N.flatMap(r => r.P), NA = N.flatMap(r => r.A), p = sum(P), a = sum(A), done = own.filter(r => r.i).length, unk = own.filter(r => !block(r.x)).length;
+  const R = mine(), own = R.filter(r => r.own && !r.gone), Z = R.filter(r => paid(r.x.t)), N = R.filter(r => !paid(r.x.t)), P = Z.flatMap(r => r.P), A = Z.flatMap(r => r.A), p = sum(P), a = sum(A), done = own.filter(r => r.i).length, unk = own.filter(r => !block(r.x)).length;
   $('zM').textContent = MON[zm.slice(5) - 1] + ' ' + zm.slice(0, 4);
+  if (zr) return ringList(R);
   if (!R.length) { $('zL').innerHTML = `<p class="dim">Für ${PN[zp]} sind in diesem Monat keine Dienste eingetragen.</p>`; return; }
-  const h = k => R.filter(r => r.own).reduce((n, r) => n + r[k], 0), line = (n, x, y, c = '') => `<div class="zt ${c}"><span>${n}</span><span>${x}</span><span>${y}</span></div>`;
+  const h = k => R.filter(r => r.own).reduce((n, r) => n + r[k], 0);
   const low = t => t.h > 0 && t.h <= 5;
-  $('zL').innerHTML = `<div class="zh"><span>Tag</span><span>Dienst</span><span>Tatsächlich</span><span>DuZ</span></div>${days(R)}
+  $('zL').innerHTML = `${head('DuZ')}${days(R)}
    <section class="zs"><h3>Summe ${MON[zm.slice(5) - 1]}</h3>${line('', 'Voraussichtlich', 'Tatsächlich', 'zq')}${line('DuZ', eur(p.e), eur(a.e), 'zg')}
    ${CATS.map(([k, n]) => [n, sum(P.filter(q => q.k === k)), sum(A.filter(q => q.k === k))]).filter(x => x[1].h || x[2].h).map(x => line(x[0], eur(x[1].e), eur(x[2].e))).join('')}
    ${line('DuZ-Stunden', hrs(p.h), hrs(a.h))}${line('Dienststunden', hrs(h('ph')), hrs(h('ah')))}
    <p>${done} von ${own.length} Diensten nachgetragen.${unk ? ` Bei ${unk === 1 ? 'einem Dienst fehlt' : unk + ' Diensten fehlt'} im Plan eine Uhrzeit, ${unk === 1 ? 'er ist' : 'sie sind'} voraussichtlich nicht mitgerechnet.` : ''}</p>
-   ${low(p) || low(a) ? '<p class="w">Ausgezahlt wird DuZ erst bei mehr als 5 DuZ-Stunden im Monat.</p>' : ''}<p>Beträge brutto.${N.length ? ' Nürburgring zählt nur bei den Dienststunden mit.' : ''}</p></section>${NP.length || NA.length ? `<section class="zs"><h3>Nürburgring ${MON[zm.slice(5) - 1]}</h3>${line('', 'Voraussichtlich', 'Tatsächlich', 'zq')}${line('Lohn', eur(sum(NP).e), eur(sum(NA).e), 'zg')}${RCAT.map(([k, n]) => [n, sum(NP.filter(q => q.k === k)), sum(NA.filter(q => q.k === k))]).filter(x => x[1].h || x[2].h).map(x => line(x[0], eur(x[1].e), eur(x[2].e))).join('')}${line('Stunden', hrs(sum(NP.filter(q => q.k === 'base')).h), hrs(sum(NA.filter(q => q.k === 'base')).h))}<p>Beträge brutto.</p></section>` : ''}`;
+   ${low(p) || low(a) ? '<p class="w">Ausgezahlt wird DuZ erst bei mehr als 5 DuZ-Stunden im Monat.</p>' : ''}<p>Beträge brutto.${N.length ? ' Nürburgring zählt nur bei den Dienststunden mit.' : ''}</p></section>`;
 }
 function click(e) {
   const act = e.target.closest('[data-a]'), b = e.target.closest('[data-id]');
