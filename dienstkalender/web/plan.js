@@ -97,7 +97,7 @@ function review(r, p, name, next) {
     if (!isD(x?.datum)) continue; const t = types().some(t => t.id === x.art) ? x.art : 'so', n = t === 'so' ? cap(x.titel) : '', k = x.datum + t + n; if (seen.has(k)) continue; seen.add(k); D.add(x.datum);
     const ok = same(name, String(x.name_gelesen || '')), f = [cap(x.funktion), cap(x.wagen)].filter(Boolean).join(' ').slice(0, 16);
     const [ts, te] = times(t, f);
-    R.push({ d: x.datum, t, n, f: t === 'so' ? '' : f, s: isT(x.von) ? x.von : ts, e: isT(x.bis) ? x.bis : isT(x.von) ? '' : te, on: ok && x.sicher !== false, w: !ok ? `Im Plan gelesen: „${cap(x.name_gelesen) || 'unklar'}“. Bitte prüfen.` : x.sicher === false ? 'Schlecht lesbar. Bitte prüfen.' : '' });
+    R.push({ d: x.datum, t, n, f: t === 'so' ? '' : f, s: isT(x.von) ? x.von : ts, e: isT(x.bis) ? x.bis : te, on: ok && x.sicher !== false, w: !ok ? `Im Plan gelesen: „${cap(x.name_gelesen) || 'unklar'}“. Bitte prüfen.` : x.sicher === false ? 'Schlecht lesbar. Bitte prüfen.' : '' });
   }
   const hit = R.length;
   if (hit) for (const d of D) if (!R.some(x => x.d === d)) R.push({ d, t: 'fr', n: '', f: '', s: '', e: '', on: !duty(d, p).length, w: '', g: 1 });
