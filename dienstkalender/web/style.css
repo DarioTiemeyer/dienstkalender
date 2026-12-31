@@ -161,6 +161,7 @@ body{padding-top:env(safe-area-inset-top)}#dock,#stamp{padding-bottom:max(8px,en
 #dock{grid-template-columns:repeat(4,minmax(0,1fr))}
 #dock button{position:relative;flex-direction:column;gap:2px;min-height:52px;font-size:13px;line-height:16px}
 #dock .n{position:absolute;top:3px;left:calc(50% + 8px);font-size:12px;line-height:18px;min-width:18px}
+h2:focus-visible{outline:none}
 /* Dateien */
 .fw{display:grid;gap:10px}
 .drop.fd{min-height:96px}.drop:disabled{opacity:.6}

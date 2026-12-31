@@ -45,6 +45,7 @@ function planName(D) {
   let a = D[0], z = D.at(-1); if (diff(mon(a), z) < 7) { a = mon(a); z = plus(a, 6); }
   const k = week(a), l = week(z); return `KW ${k === l ? k : k + '-' + l}, ab ${dd(a)}-${dd(z)}${z.slice(0, 4)}`;
 }
+const weekList = () => { const M = mon(today()); return Array.from({ length: 27 }, (_, i) => plus(M, (i - 10) * 7)); };
 /* Aus „Einlesen“: ablegen, oder einen schon abgelegten Plan passend umbenennen */
 window.fileKeep = async (files, days, id) => {
   const seq = days.filter(isD), D = [...seq].sort(), W = [...new Set(seq.map(mon))]; if (id && !D.length) return;
@@ -65,7 +66,7 @@ function sheet() {
   $('fI').onchange = () => { const F = [...$('fI').files]; $('fI').value = ''; err(''); if (F.length) kind === 'plan' ? weeks(F) : put(F, []); };
   /* Dienstpläne: erst die Woche wählen; steht sie im Dateinamen, ist sie schon eingestellt */
   const weeks = F => {
-    const M = mon(today()), O = Array.from({ length: 27 }, (_, i) => plus(M, (i - 10) * 7)), pick = (f, i) => { const m = /kw[\s_-]*(\d{1,2})(?!\d)/i.exec(f.name || ''); return m && O.filter(d => week(d) === +m[1]).sort((a, b) => Math.abs(diff(M, a)) - Math.abs(diff(M, b)))[0] || plus(M, i * 7); };
+    const M = mon(today()), O = weekList(), pick = (f, i) => { const m = /kw[\s_-]*(\d{1,2})(?!\d)/i.exec(f.name || ''); return m && O.filter(d => week(d) === +m[1]).sort((a, b) => Math.abs(diff(M, a)) - Math.abs(diff(M, b)))[0] || plus(M, i * 7); };
     $('fW').innerHTML = F.map((f, i) => `<label>${F.length > 1 ? esc(f.name) : 'Welche Woche zeigt der Plan?'}<select id="fw${i}">${O.map(d => `<option value="${d}"${d === pick(f, i) ? ' selected' : ''}>${planName([d])}</option>`).join('')}</select></label>`).join('') + '<button class="go" id="fG">Ablegen</button><button class="se" id="fX">Abbrechen</button>';
     $('fW').hidden = false; $('fB').hidden = true;
     const off = () => { $('fW').hidden = true; $('fB').hidden = false; };
@@ -102,17 +103,18 @@ let urls = [];
 const pic = (box, b, alt) => { const u = URL.createObjectURL(b), i = new Image(); urls.push(u); i.src = u; i.alt = alt; box.append(i); };
 function show(f) {
   if (!f) return; const m = ++run, alive = () => m === run && view === 'file'; let blob = null, z = 1; for (const u of urls) URL.revokeObjectURL(u); urls = [];
-  const see = /^(jpe?g|png|webp|pdf)$/.test(f.ext);
+  const see = /^(jpe?g|png|webp|pdf)$/.test(f.ext), N = weekList().map(d => planName([d]));
   open('file', f.name, `<div class="fb"><button class="se" id="oB">${ico('prev', 20)}Alle Dateien</button><span class="sp"></span>${see ? '<button class="se" id="oM" aria-label="Verkleinern">−</button><button class="se" id="oP" aria-label="Vergrößern">+</button>' : ''}</div>
    <div class="fv" id="oV" tabindex="0" aria-label="Ansicht"><div id="oW"><p class="dim">Wird geladen</p></div></div><p class="err" id="oE" role="alert" hidden></p>
    ${f.kind === 'plan' ? '<button class="go" id="oR" disabled>Dienste daraus einlesen</button>' : ''}<button class="se" id="oS" disabled>Teilen oder sichern</button>
-   <form class="q" id="oF"><input id="oN" value="${esc(f.name)}" maxlength="80" aria-label="Name der Datei"><button class="se">Umbenennen</button></form><button class="del" id="oD">Datei löschen</button>`);
+   ${f.kind === 'plan' ? `<label>Woche des Plans<select id="oK">${N.includes(f.name) ? '' : `<option value="" selected>${esc(f.name)}</option>`}${N.map(n => `<option${n === f.name ? ' selected' : ''}>${n}</option>`).join('')}</select></label>` : `<form class="q" id="oF"><input id="oN" value="${esc(f.name)}" maxlength="80" aria-label="Name der Datei"><button class="se">Umbenennen</button></form>`}<button class="del" id="oD">Datei löschen</button>`);
   const err = t => { if (alive()) { $('oE').textContent = t; $('oE').hidden = false; } }, zoom = n => { const v = $('oV'), x = (v.scrollLeft + v.clientWidth / 2) / v.scrollWidth, y = (v.scrollTop + v.clientHeight / 2) / v.scrollHeight; z = Math.max(1, Math.min(5, n)); $('oW').style.width = z * 100 + '%'; v.scrollLeft = x * v.scrollWidth - v.clientWidth / 2; v.scrollTop = y * v.scrollHeight - v.clientHeight / 2; };
   $('oB').onclick = sheet; if (see) { $('oM').onclick = () => zoom(z / 1.5); $('oP').onclick = () => zoom(z * 1.5); }
   const file = () => new File([blob], f.name.replace(/[\/\\:]/g, '-') + '.' + f.ext, { type: blob.type });
   $('oS').onclick = async () => { const x = file(); try { if (navigator.canShare?.({ files: [x] })) return await navigator.share({ files: [x] }); } catch (e) { if (e.name === 'AbortError') return; } const a = document.createElement('a'), u = URL.createObjectURL(blob); a.href = u; a.download = x.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 30000); };
   if ($('oR')) $('oR').onclick = () => window.planSheet([file()], f.id);
-  $('oF').onsubmit = async e => { e.preventDefault(); const n = $('oN').value.trim(); if (!n || !can()) return; try { await call('/set', { id: f.id, name: n }); f.name = n; if (alive()) $('dT').textContent = n; toast('Umbenannt'); } catch (x) { err(x); } };
+  const rename = async n => { if (!n || n === f.name || !can()) return; try { await call('/set', { id: f.id, name: n }); f.name = n; if (alive()) $('dT').textContent = n; toast('Umbenannt'); } catch (x) { err(x); } };
+  if ($('oK')) $('oK').onchange = () => rename($('oK').value); else $('oF').onsubmit = e => { e.preventDefault(); rename($('oN').value.trim()); };
   let sure = false; $('oD').onclick = async () => { if (!can()) return; if (!sure) { sure = true; $('oD').textContent = 'Wirklich löschen? Das geht nicht rückgängig.'; setTimeout(() => { sure = false; if (alive()) $('oD').textContent = 'Datei löschen'; }, 5000); return; } try { await call('/del', { id: f.id }); if (alive()) sheet(); toast('Datei gelöscht'); } catch (x) { err(x); } };
   (async () => {
     try { const r = await fetch('api/files/' + f.id, { headers: { 'X-Kalender': '1' } }); if (!r.ok) throw 0; blob = new Blob([await r.arrayBuffer()], { type: MIME[f.ext] || 'application/octet-stream' }); } catch { if (alive()) $('oW').innerHTML = ''; return err('Die Datei lässt sich gerade nicht laden.'); }
