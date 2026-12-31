@@ -90,6 +90,75 @@ def put(changes):
         return f"{BOOT}-{STORE['rev']}"
 
 
+DAY = re.compile(r'\d{4}-\d\d-\d\d')
+CLOCK = re.compile(r'([01]\d|2[0-3]):[0-5]\d')
+
+
+def is_day(v):
+    try:
+        return isinstance(v, str) and bool(DAY.fullmatch(v)) and bool(time.strptime(v, '%Y-%m-%d'))
+    except ValueError:
+        return False
+
+
+def text(v, n):
+    if not isinstance(v or '', str):
+        raise ValueError('Text erwartet')
+    return (v or '').strip()[:n]
+
+
+def clock(v):
+    if v and not (isinstance(v, str) and CLOCK.fullmatch(v)):
+        raise ValueError(f'Uhrzeit {v!r}')
+    return v or ''
+
+
+def internal(d):
+    """Einträge, die Home Assistant selbst schickt: ganze Tage je Person, Termine, Löschungen. Alles oder nichts."""
+    ids = []
+    with LOCK:
+        kinds = {t.get('id') for t in STORE['conf'].get('main', {}).get('types', [])} | {'f', 's', 'n', 'fl', 'sl', 'am', 'ar', 'so', 'nr', 'fr', 'ur'}
+        months, changes = {}, []
+        for x in d.get('tage') or []:
+            if x['person'] not in PEOPLE or not is_day(x['datum']):
+                raise ValueError(f"Tag {x.get('datum')!r}")
+            duties = []
+            for y in x['dienste']:
+                if y['t'] not in kinds:
+                    raise ValueError(f"Dienstart {y['t']!r}")
+                o = {'t': y['t'], 's': clock(y.get('s')), 'e': clock(y.get('e'))}
+                o.update({k: v for k, v in (('f', text(y.get('f'), 16)), ('n', text(y.get('n'), 60))) if v})
+                duties.append(o)
+            key = f"{x['datum'][:7]}-{x['person']}"
+            days = months.setdefault(key, dict(STORE['months'].get(key, {}).get('d') or {}))
+            if duties:
+                days[x['datum'][8:]] = duties
+            else:
+                days.pop(x['datum'][8:], None)
+        changes += [('months', k, {'d': v}) for k, v in months.items()]
+        for x in d.get('termine') or []:
+            id_ = x.get('id') or secrets.token_hex(6)
+            old = STORE['events'].get(id_)
+            if not ID_OK['events'].fullmatch(id_) or (x.get('id') and not old):
+                raise ValueError(f'Termin {id_!r} gibt es nicht')
+            v = {**(old or {}), **{k: x[k] for k in x if k != 'id'}}
+            v = {'t': text(v.get('t'), 100), 's': v.get('s'), 'e': v.get('e') or v.get('s'), 'f': clock(v.get('f')), 'b': clock(v.get('b')),
+                 'p': v.get('p', 'b'), 'r': v.get('r') or '', 'l': text(v.get('l'), 100), 'n': text(v.get('n'), 1000), 'x': v.get('x') or []}
+            if not v['t'] or not is_day(v['s']) or not is_day(v['e']) or v['e'] < v['s'] or v['p'] not in ('d', 'j', 'b') or v['r'] not in ('', 'w', '2w', 'm', 'y') \
+                    or not isinstance(v['x'], list) or not all(is_day(i) for i in v['x']):
+                raise ValueError(f"Termin {v['t']!r}")
+            ids.append(id_)
+            changes.append(('events', id_, v))
+        for id_ in d.get('termine_loeschen') or []:
+            if id_ not in STORE['events']:
+                raise ValueError(f'Termin {id_!r} gibt es nicht')
+            changes.append(('events', id_, None))
+        if not changes:
+            raise ValueError('nichts einzutragen')
+        put(changes)
+    return {'ok': True, 'termine': ids}
+
+
 # ---------- Anmeldung ----------
 SESSIONS = load('sessions.json', {})
 FAILS = {}
@@ -234,6 +303,11 @@ class App(Base):
         path = urlsplit(self.path).path
         if path == '/health':
             return self.reply(200, {'ok': True})
+        if path == '/intern':
+            if self.headers.get('X-Intern') != '1':
+                return self.reply(403, {'fehler': 'nicht erlaubt'})
+            with LOCK:
+                return self.reply(200, {'personen': {k: v['name'] for k, v in PEOPLE.items()}, **{k: STORE[k] for k in ID_OK}})
         name = 'index.html' if path == '/' else path[1:]
         p = who(self.token())
         if name in PUBLIC or (name in PRIVATE and p):
@@ -271,6 +345,14 @@ class App(Base):
         raw = self.body()
         if raw is None:
             return self.reply(413, {'fehler': 'zu groß'})
+        if path == '/intern':
+            # Diesen Kopf setzt nur die Aktion in Home Assistant; von außen kommt er nicht durch
+            if self.headers.get('X-Intern') != '1':
+                return self.reply(403, {'fehler': 'nicht erlaubt'})
+            try:
+                return self.reply(200, internal(json.loads(raw)))
+            except (ValueError, KeyError, TypeError, AttributeError) as e:
+                return self.reply(400, {'fehler': f'{type(e).__name__}: {e}'})
         if path == '/login':
             origin = self.headers.get('Origin')
             if origin and origin != 'null' and urlsplit(origin).netloc != self.headers.get('Host'):

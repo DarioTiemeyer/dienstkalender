@@ -1,1 +1,47 @@
-{"config": {"step": {"user": {"title": "Dienstkalender", "description": "Macht den Kalender unter /dienstkalender/ erreichbar, auch über Nabu Casa. Er hat eine eigene Anmeldung und gibt keinen Zugriff auf Home Assistant."}}, "abort": {"single_instance_allowed": "Der Dienstkalender ist schon eingerichtet."}}}
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Dienstkalender",
+        "description": "Macht den Kalender unter /dienstkalender/ erreichbar, auch über Nabu Casa. Er hat eine eigene Anmeldung und gibt keinen Zugriff auf Home Assistant."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Der Dienstkalender ist schon eingerichtet."
+    }
+  },
+  "services": {
+    "lesen": {
+      "name": "Lesen",
+      "description": "Gibt Dienste und Termine eines Zeitraums zurück.",
+      "fields": {
+        "von": {
+          "name": "Von",
+          "description": "Erster Tag."
+        },
+        "bis": {
+          "name": "Bis",
+          "description": "Letzter Tag."
+        }
+      }
+    },
+    "eintragen": {
+      "name": "Eintragen",
+      "description": "Setzt ganze Tage je Person, legt Termine an, ändert oder löscht sie.",
+      "fields": {
+        "tage": {
+          "name": "Tage",
+          "description": "person d oder j, datum, dienste. Ersetzt alle Dienste dieses Tages, eine leere Liste löscht sie. Dienst: t Art, s Beginn, e Ende, f Funktion und Wagen, n eigener Name."
+        },
+        "termine": {
+          "name": "Termine",
+          "description": "t Titel, s Tag, e letzter Tag, f Beginn, b Ende, p Person d, j oder b, r Wiederholung w, 2w, m oder y, l Ort, n Notiz. Mit id wird ein Termin geändert."
+        },
+        "termine_loeschen": {
+          "name": "Termine löschen",
+          "description": "Liste von Termin-IDs."
+        }
+      }
+    }
+  }
+}

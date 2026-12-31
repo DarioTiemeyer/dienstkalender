@@ -1,0 +1,9 @@
+lesen:
+  fields:
+    von: {required: true, example: "2027-01-01", selector: {date: }}
+    bis: {required: true, example: "2027-01-31", selector: {date: }}
+eintragen:
+  fields:
+    tage: {example: '[{"person": "d", "datum": "2027-01-18", "dienste": [{"t": "f", "s": "05:30", "e": "13:30", "f": "F1 41"}]}]', selector: {object: }}
+    termine: {example: '[{"t": "Zahnarzt", "s": "2027-01-20", "f": "09:30", "p": "d"}]', selector: {object: }}
+    termine_loeschen: {selector: {object: }}

@@ -10,9 +10,14 @@ import hashlib
 import re
 
 from aiohttp import ClientError, ClientTimeout, web
+import voluptuous as vol
 
 from homeassistant.components.http import HomeAssistantView
+from homeassistant.core import SupportsResponse
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.service import async_register_admin_service
 
 from .plan import Plans
 
@@ -34,11 +39,50 @@ async def async_setup_entry(hass, entry):
     if not data["view"]:
         hass.http.register_view(KalenderView(hass))
         data["view"] = True
+    _actions(hass)
     return True
+
+
+def _actions(hass):
+    """dienstkalender.lesen und dienstkalender.eintragen, nur für Administratoren."""
+
+    async def intern(method, data=None):
+        try:
+            async with async_get_clientsession(hass).request(
+                method, f"{TARGET}/intern", json=data, headers={"X-Intern": "1"}, timeout=ClientTimeout(total=20),
+            ) as r:
+                out = await r.json()
+                if r.status == 400:
+                    raise ServiceValidationError(out.get("fehler"))
+                r.raise_for_status()
+                return out
+        except (ClientError, asyncio.TimeoutError, OSError) as e:
+            raise HomeAssistantError("Der Dienstkalender ist gerade nicht erreichbar.") from e
+
+    async def read(call):
+        a, b, d = call.data["von"].isoformat(), call.data["bis"].isoformat(), await intern("GET")
+        days = {}
+        for key, month in d["months"].items():
+            for day, duties in (month.get("d") or {}).items():
+                date = f"{key[:7]}-{day}"
+                if a <= date <= b:
+                    days.setdefault(date, {})[key[8:]] = duties
+        # Wiederholungen beginnen oft vor dem Zeitraum und gehören dazu
+        events = [{"id": k, **v} for k, v in d["events"].items() if v.get("s", "") <= b and (v.get("r") or (v.get("e") or v.get("s", "")) >= a)]
+        return {"personen": d["personen"], "tage": dict(sorted(days.items())), "termine": sorted(events, key=lambda v: (v["s"], v.get("f") or ""))}
+
+    async def write(call):
+        return await intern("POST", dict(call.data))
+
+    async_register_admin_service(hass, DOMAIN, "lesen", read, vol.Schema({vol.Required("von"): cv.date, vol.Required("bis"): cv.date}), SupportsResponse.ONLY)
+    async_register_admin_service(hass, DOMAIN, "eintragen", write, vol.Schema({
+        vol.Optional("tage"): [dict], vol.Optional("termine"): [dict], vol.Optional("termine_loeschen"): [str]}), SupportsResponse.OPTIONAL)
 
 
 async def async_unload_entry(hass, entry):
     hass.data[DOMAIN]["on"] = False
+    for name in ("lesen", "eintragen"):
+        hass.services.async_remove(DOMAIN, name)
     return True
 
 
@@ -89,7 +133,7 @@ class KalenderView(HomeAssistantView):
         return web.json_response({"id": job})
 
     async def _forward(self, request, path):
-        if not self.hass.data[DOMAIN]["on"] or not PATH_OK.fullmatch(path) or ".." in path:
+        if not self.hass.data[DOMAIN]["on"] or not PATH_OK.fullmatch(path) or ".." in path or path.strip("/").startswith("intern"):
             return web.Response(status=404)
         if path == "api/plan" or path.startswith("api/plan/"):
             return await self._plan(request, path[9:])

@@ -7,6 +7,10 @@
 
 Der Kalender hat eine eigene Anmeldung. Sie gibt keinen Zugriff auf Home Assistant. Nach zehn falschen Passwörtern sind neue Anmeldungen 15 Minuten gesperrt, angemeldete Geräte bleiben angemeldet. Ein geändertes Passwort meldet alle Geräte dieser Person ab. Die Einträge sind in den Backups von Home Assistant enthalten.
 
-## Dienstplan lesen
+## Einlesen
 
-Fotos, PDF und Excel liest die KI, die in Home Assistant als AI Task eingerichtet ist (bevorzugt Anthropic). Die Dateien werden nur für die Dauer des Auftrags zwischengespeichert. Je nach Anbieter entstehen geringe Kosten.
+Dienstpläne und andere Dateien (Foto, PDF, Excel, Word) liest die KI, die in Home Assistant als AI Task eingerichtet ist (bevorzugt Anthropic). Dazu lässt sich eine eigene Anweisung schreiben. Die Dateien werden nur für die Dauer des Auftrags zwischengespeichert. Je nach Anbieter entstehen geringe Kosten.
+
+## Aktionen
+
+`dienstkalender.lesen` gibt Dienste und Termine eines Zeitraums zurück, `dienstkalender.eintragen` ändert sie. Beide sind Administratoren vorbehalten.

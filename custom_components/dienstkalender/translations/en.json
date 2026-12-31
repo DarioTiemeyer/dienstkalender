@@ -1,1 +1,47 @@
-{"config": {"step": {"user": {"title": "Dienstkalender", "description": "Serves the calendar at /dienstkalender/. It has its own sign-in and gives no access to Home Assistant."}}, "abort": {"single_instance_allowed": "Already configured."}}}
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Dienstkalender",
+        "description": "Serves the calendar at /dienstkalender/. It has its own sign-in and gives no access to Home Assistant."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Already configured."
+    }
+  },
+  "services": {
+    "lesen": {
+      "name": "Read",
+      "description": "Returns shifts and events of a period.",
+      "fields": {
+        "von": {
+          "name": "From",
+          "description": "First day."
+        },
+        "bis": {
+          "name": "To",
+          "description": "Last day."
+        }
+      }
+    },
+    "eintragen": {
+      "name": "Write",
+      "description": "Sets whole days per person; adds, changes or deletes events.",
+      "fields": {
+        "tage": {
+          "name": "Days",
+          "description": "Replaces all shifts of that day."
+        },
+        "termine": {
+          "name": "Events",
+          "description": "With id an event is changed."
+        },
+        "termine_loeschen": {
+          "name": "Delete events",
+          "description": "List of event ids."
+        }
+      }
+    }
+  }
+}

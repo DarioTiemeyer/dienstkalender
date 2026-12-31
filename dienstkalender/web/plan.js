@@ -13,23 +13,25 @@ async function views(src, w, h, max) {
   return out;
 }
 const b64 = b => new Promise((r, j) => { const f = new FileReader(); f.onload = () => r(f.result.split(',')[1]); f.onerror = () => j('Die Datei lässt sich nicht lesen.'); f.readAsDataURL(b); });
+const xl = async () => { if (!window.XLSX) await new Promise((r, j) => { const s = document.createElement('script'); s.src = 'xlsx.js'; s.onload = r; s.onerror = () => j('Excel lässt sich gerade nicht öffnen.'); document.head.append(s); }); };
 async function prep(f) {
   const n = f.name || 'Datei', ex = n.split('.').pop().toLowerCase(), pdf = ex === 'pdf' || f.type === 'application/pdf';
   if (f.size > (pdf ? 8 : 40) * 1048576) throw `„${n}“ ist zu groß.`;
   if (pdf) return { parts: [{ type: 'application/pdf', data: await b64(f) }] };
   if (f.type.startsWith('image/') || /^(jpe?g|png|heic|heif|webp)$/.test(ex)) { const u = URL.createObjectURL(f); try { const i = new Image(); i.src = u; await i.decode(); const L = await views(i, i.naturalWidth, i.naturalHeight, 3); return { parts: await Promise.all(L.map(async b => ({ type: 'image/jpeg', data: await b64(b) }))) }; } catch { throw `„${n}“ lässt sich nicht als Bild lesen.`; } finally { URL.revokeObjectURL(u); } }
-  if (/^(xlsx|xls|csv|ods)$/.test(ex)) { if (!window.XLSX) await new Promise((r, j) => { const s = document.createElement('script'); s.src = 'xlsx.js'; s.onload = r; s.onerror = () => j('Excel lässt sich gerade nicht öffnen.'); document.head.append(s); }); const wb = XLSX.read(await f.arrayBuffer()); return { text: wb.SheetNames.map(s => `[Blatt ${s}]\n` + XLSX.utils.sheet_to_csv(wb.Sheets[s], { FS: ';', blankrows: false })).join('\n').slice(0, 80000) }; }
+  if (/^(xlsx|xls|csv|ods)$/.test(ex)) { await xl(); const wb = XLSX.read(await f.arrayBuffer()); return { text: wb.SheetNames.map(s => `[Blatt ${s}]\n` + XLSX.utils.sheet_to_csv(wb.Sheets[s], { FS: ';', blankrows: false })).join('\n').slice(0, 80000) }; }
+  if (ex === 'docx') { await xl(); const x = XLSX.CFB.find(XLSX.CFB.read(new Uint8Array(await f.arrayBuffer()), { type: 'array' }), '/word/document.xml'); if (!x) throw `„${n}“ lässt sich nicht lesen.`; const h = new TextDecoder().decode(new Uint8Array(x.content)).replace(/<w:tab\/>/g, '\t').replace(/<\/w:tc>/g, ' | ').replace(/<\/w:(p|tr)>|<w:br\/>/g, '\n').replace(/<[^>]+>/g, ''); return { text: new DOMParser().parseFromString(h.replace(/</g, '&lt;'), 'text/html').documentElement.textContent.replace(/\n\s*\| /g, ' | ').slice(0, 60000) }; }
   if (/^(txt|md)$/.test(ex)) return { text: (await f.text()).slice(0, 60000) };
-  throw `„${n}“ kann ich nicht lesen. Es gehen Foto, PDF, Excel und Text.`;
+  throw `„${n}“ kann ich nicht lesen. Es gehen Foto, PDF, Excel, Word und Text.`;
 }
 const jpg = c => new Promise((r, j) => c.toBlob(b => b ? r(b) : j('Bild nicht lesbar.'), 'image/jpeg', .85));
 const MSG = { guthaben: 'Das Guthaben für Claude in Home Assistant ist aufgebraucht.', ki: 'Claude in Home Assistant antwortet gerade nicht. Versuch es gleich noch einmal.', antwort: 'Der Plan ließ sich nicht sicher lesen. Mach ein schärferes Foto.', sonst: 'Das hat nicht geklappt. Versuch es noch einmal.' };
 const HTTP = { 413: 'Die Dateien sind zusammen zu groß. Nimm weniger auf einmal.', 429: 'Gerade läuft schon ein Plan oder es waren sehr viele. Versuch es später noch einmal.', 501: 'In Home Assistant ist keine KI eingerichtet.', 502: 'Der Kalender ist gerade nicht erreichbar.' };
 let run = 0; window.stopAsk = () => { run++; };
 const wait = ms => new Promise(r => setTimeout(r, ms));
-async function readPlan(files, people, mine) {
+async function readPlan(files, people, mine, more) {
   const L = []; for (const f of files) L.push(await prep(f));
-  const r = await fetch('api/plan', { method: 'POST', headers: { 'X-Kalender': '1' }, body: JSON.stringify({ people, files: L, types: types().filter(t => !t.o).map(t => ({ id: t.id, n: t.n })) }) });
+  const r = await fetch('api/plan', { method: 'POST', headers: { 'X-Kalender': '1' }, body: JSON.stringify({ ...more, people, files: L, types: types().filter(t => !t.o).map(t => ({ id: t.id, n: t.n })) }) });
   if (!r.ok) throw HTTP[r.status] || MSG.sonst;
   const { id } = await r.json(); let bad = 0;
   for (let k = 0; k < 150 && mine === run; k++) {
@@ -41,25 +43,54 @@ async function readPlan(files, people, mine) {
 }
 $('bPlan').onclick = () => can() && planSheet();
 window.planSheet = () => {
-  let files = [], w = me; const N = () => S.conf.names || {}, sel = () => both(w);
-  open('plan', 'Dienstplan lesen', `${seg('lP', PS, w)}<div id="lN" class="two"></div>
-   <button class="drop" id="lB">${ico('scan', 30)}<span id="lF">Foto oder Datei hinzufügen</span><small>Foto, PDF oder Excel, auch mehrere Wochen. Fotografiere gerade und nah.</small></button><input type="file" id="lI" multiple hidden accept="image/*,application/pdf,.pdf,.xlsx,.xls,.csv,.ods,.txt">
-   <p class="err" id="lE" role="alert" hidden></p><button class="go" id="lG">Dienste suchen</button><p class="dim" id="lH" style="font-size:14px">Claude liest den Plan über euer Home Assistant. Das Foto wird danach gelöscht.</p>`);
-  const names = () => { $('lN').innerHTML = sel().map(p => `<label${w === 'b' ? '' : ' style="grid-column:1/-1"'}>${esc(PN[p])} im Plan<input id="ln_${p}" value="${esc(N()[p])}" placeholder="Nachname wie im Plan" autocomplete="off"></label>`).join(''); }; names();
-  segOn('lP', v => { w = v; names(); });
+  let files = [], w = me, k = 'plan'; const N = () => S.conf.names || {}, sel = () => both(w), note = {};
+  open('plan', 'Einlesen', `${seg('lK', [['plan', 'Dienstplan'], ['termine', 'Etwas anderes']], k)}<div id="lW">${seg('lP', PS, w)}</div><div id="lN" class="two"></div>
+   <button class="drop" id="lB">${ico('scan', 30)}<span id="lF">Foto oder Datei hinzufügen</span><small id="lS"></small></button><input type="file" id="lI" multiple hidden accept="image/*,application/pdf,.pdf,.xlsx,.xls,.csv,.ods,.docx,.txt">
+   <label><span id="lL"></span><textarea id="lT" maxlength="1500"></textarea></label>
+   <p class="err" id="lE" role="alert" hidden></p><button class="go" id="lG"></button><p class="dim" id="lH" style="font-size:14px"></p>`);
+  const idle = () => { $('lG').textContent = k === 'plan' ? 'Dienste suchen' : 'Termine suchen'; $('lH').textContent = 'Claude liest es über euer Home Assistant, das kostet jedes Mal ein paar Cent. Dateien werden danach gelöscht.'; };
+  const show = () => {
+    const P = k === 'plan'; $('lE').hidden = true; $('lW').hidden = $('lN').hidden = !P;
+    $('lN').innerHTML = sel().map(p => `<label${w === 'b' ? '' : ' style="grid-column:1/-1"'}>${esc(PN[p])} im Plan<input id="ln_${p}" value="${esc(N()[p])}" placeholder="Nachname wie im Plan" autocomplete="off"></label>`).join('');
+    $('lS').textContent = P ? 'Foto, PDF oder Excel, auch mehrere Wochen. Fotografiere gerade und nah.' : 'Foto, PDF, Excel oder Word. Du kannst auch nur etwas schreiben.';
+    $('lL').textContent = P ? 'Hinweis dazu (freiwillig)' : 'Was soll eingetragen werden?';
+    $('lT').placeholder = P ? 'z. B. Nur die 3. Woche übernehmen' : `z. B. Trainingsplan von ${PN.j}. Trag nur die Gruppe Erwachsene am Dienstag ein.`; $('lT').value = note[k] || ''; idle();
+  }; show();
+  segOn('lK', v => { note[k] = $('lT').value; k = v; show(); }); segOn('lP', v => { note[k] = $('lT').value; w = v; show(); });
   $('lB').onclick = () => $('lI').click();
   $('lI').onchange = () => { files = [...$('lI').files].slice(0, 4); $('lF').textContent = files.length ? files.length === 1 ? files[0].name : files.length + ' Dateien gewählt' : 'Foto oder Datei hinzufügen'; $('lE').hidden = true; };
   $('lG').onclick = async () => {
-    const er = t => { $('lE').textContent = t; $('lE').hidden = false; }, P = sel().map(p => ({ p, name: $('ln_' + p).value.trim() })), miss = P.find(x => !x.name);
-    if (miss) { er('Trag ein, wie der Name im Plan steht.'); return $('ln_' + miss.p).focus(); } if (!files.length) return er('Füge ein Foto oder eine Datei hinzu.');
-    $('lE').hidden = true; const b = $('lG'), mine = ++run; b.disabled = true; b.textContent = 'Plan wird gelesen'; $('lH').textContent = 'Das dauert meist unter einer Minute. Lass den Kalender so lange offen.';
+    const er = t => { $('lE').textContent = t; $('lE').hidden = false; }, T = k === 'termine', hinweis = $('lT').value.trim();
+    const P = T ? ['d', 'j'].map(p => ({ p, name: [PN[p], N()[p]].filter(Boolean).join(' ') })) : sel().map(p => ({ p, name: $('ln_' + p).value.trim() })), miss = P.find(x => !x.name);
+    if (miss) { er('Trag ein, wie der Name im Plan steht.'); return $('ln_' + miss.p).focus(); }
+    if (!files.length && !(T && hinweis)) return er(T ? 'Füge eine Datei hinzu oder schreib, was eingetragen werden soll.' : 'Füge ein Foto oder eine Datei hinzu.');
+    $('lE').hidden = true; const b = $('lG'), mine = ++run; b.disabled = true; b.textContent = 'Wird gelesen'; $('lH').textContent = 'Das dauert meist unter einer Minute. Lass den Kalender so lange offen.';
     try {
-      const r = await readPlan(files, P, mine); if (mine !== run || !r) return;
+      const r = await readPlan(files, P, mine, { art: k, hinweis }); if (mine !== run || !r) return;
+      if (T) return reviewEv(r);
       if (P.some(x => N()[x.p] !== x.name)) setConf({ names: { ...N(), ...Object.fromEntries(P.map(x => [x.p, x.name])) } });
       const step = i => i < P.length && review(r[P[i].p] || {}, P[i].p, P[i].name, i + 1 < P.length ? () => step(i + 1) : null); step(0);
-    } catch (e) { if (mine === run && $('lE')) { er(typeof e === 'string' ? e : MSG.sonst); b.disabled = false; b.textContent = 'Dienste suchen'; } }
+    } catch (e) { if (mine === run && $('lE')) { idle(); er(typeof e === 'string' ? e : MSG.sonst); b.disabled = false; } }
   };
 };
+/* Gefundene Termine prüfen und gesammelt eintragen */
+function reviewEv(r) {
+  const RN = { w: 'Jede Woche', '2w': 'Alle zwei Wochen', m: 'Jeden Monat', y: 'Jedes Jahr' };
+  const R = (Array.isArray(r?.termine) ? r.termine : []).filter(x => isD(x?.datum) && cap(x.titel)).map(x => {
+    const v = { t: cap(x.titel), s: x.datum, e: isD(x.bis_datum) && x.bis_datum > x.datum ? x.bis_datum : x.datum, f: isT(x.von) ? x.von : '', b: isT(x.von) && isT(x.bis) ? x.bis : '', p: ['d', 'j', 'b'].includes(x.person) ? x.person : me, r: RN[x.wiederholung] ? x.wiederholung : '', l: cap(x.ort), n: String(x.notiz || '').slice(0, 300), x: [] };
+    return { v, dup: events(v.s).some(y => y.t.toLowerCase() === v.t.toLowerCase() && (y.f || '') === v.f), sure: x.sicher !== false };
+  }).sort((a, b) => a.v.s.localeCompare(b.v.s) || a.v.f.localeCompare(b.v.f));
+  const hint = r?.hinweis ? `<p class="dim">${esc(String(r.hinweis).slice(0, 400))}</p>` : '';
+  if (!R.length) { open('plan', 'Keine Termine gefunden', `${hint || '<p class="dim">Beschreib im Textfeld genauer, was du brauchst, oder nimm ein schärferes Foto.</p>'}<button class="go" id="rB">Noch einmal versuchen</button>`); $('rB').onclick = window.planSheet; return; }
+  open('review', 'Stimmt das so?', `<p class="dim">${R.length} ${R.length === 1 ? 'Termin' : 'Termine'} gefunden.</p>${hint}<div>${R.map(({ v, dup, sure }, i) => `<div class="rv"><input type="checkbox" id="rc${i}" ${!dup && sure ? 'checked' : ''} aria-label="${esc(v.t)}, ${esc(long(v.s))} übernehmen"><b>${WD[wd(v.s)]}<small>${+v.s.slice(8)}.${+v.s.slice(5, 7)}.</small></b><input id="rt${i}" value="${esc(v.t)}" aria-label="Titel"><div class="two"><input type="time" id="rs${i}" value="${v.f}" aria-label="Beginn"><input type="time" id="re${i}" value="${v.b}" aria-label="Ende"></div><div class="two"><input type="date" id="rd${i}" value="${v.s}" aria-label="Tag"><select id="rp${i}" aria-label="Für wen">${PS.map(([p, n]) => `<option value="${p}"${p === v.p ? ' selected' : ''}>${n}</option>`).join('')}</select></div>${[v.e > v.s ? 'Bis ' + short(v.e) : '', RN[v.r], v.l, v.n].filter(Boolean).map(t => `<p>${esc(t)}</p>`).join('')}${sure ? '' : '<p class="w">Unsicher gelesen. Bitte prüfen.</p>'}${dup ? '<p class="w">Steht schon im Kalender.</p>' : ''}</div>`).join('')}</div><p class="err" id="rE" role="alert" hidden></p><button class="go" id="rG">In den Kalender übernehmen</button>`);
+  $('rG').onclick = async () => {
+    const out = {}; R.forEach(({ v }, i) => { const s = $('rd' + i).value, t = $('rt' + i).value.trim(); if (!$('rc' + i).checked || !isD(s) || !t) return; const f = $('rs' + i).value; out[rid()] = { ...v, t, s, e: v.e > v.s ? plus(s, diff(v.s, v.e)) : s, f, b: f ? $('re' + i).value : '', p: $('rp' + i).value }; });
+    const K = Object.keys(out); if (!K.length) return toast('Kein Termin ausgewählt.'); if (!can()) return;
+    const b = $('rG'); b.disabled = true;
+    try { await host.load(JSON.stringify({ app: 'dienstkalender', events: out })); ym = out[K[0]].s.slice(0, 7); draw(); close(); toast(`${K.length} ${K.length === 1 ? 'Termin' : 'Termine'} eingetragen`, () => { for (const id of K) setEv(id, null); }); }
+    catch { b.disabled = false; $('rE').textContent = 'Speichern hat nicht geklappt. Versuch es noch einmal.'; $('rE').hidden = false; }
+  };
+}
 function review(r, p, name, next) {
   const R = [], seen = new Set(), D = new Set((Array.isArray(r?.tage) ? r.tage : []).filter(isD));
   for (const x of Array.isArray(r?.dienste) ? r.dienste : []) {

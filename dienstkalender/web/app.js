@@ -73,7 +73,7 @@ function fit() {
 let gh = 0; const gro = new ResizeObserver(() => { const k = $('grid').clientHeight + 'x' + $('grid').clientWidth; if (k !== gh) { gh = k; draw(); } }); gro.observe($('grid')); document.fonts?.ready.then(() => draw());
 const go = n => { ym = shiftM(ym, n); draw(); const g = $('grid'); g.scrollTop = 0; g.classList.remove('up', 'dn'); void g.offsetWidth; g.classList.add(n > 0 ? 'up' : 'dn'); };
 for (const [i, n] of [['prev', 'prev'], ['next', 'next'], ['gear', 'gear'], ['dX', 'x']]) $(i).innerHTML = ico(n, 24);
-$('bPlan').innerHTML = ico('scan', 20) + '<span>Plan lesen</span>'; $('bStamp').innerHTML = ico('pen', 20) + '<span>Eintragen</span>';
+$('bPlan').innerHTML = ico('scan', 20) + '<span>Einlesen</span>'; $('bStamp').innerHTML = ico('pen', 20) + '<span>Eintragen</span>';
 $('prev').onclick = () => go(-1); $('next').onclick = () => go(1); $('now').onclick = () => { ym = today().slice(0, 7); draw(); document.querySelector('.now')?.scrollIntoView({ block: 'center' }); };
 /* Nach oben wischen = nächster Monat, nach unten = voriger; das Raster folgt dem Finger */
 let tx = 0, ty = 0, swiped = false, pull = 0, top0 = false, end0 = false, t0 = 0, raf = 0, flip = 0;
