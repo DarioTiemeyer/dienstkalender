@@ -38,8 +38,8 @@ const TYPES = [
   { id: 'n', n: 'Nachtdienst', k: 'Nacht', s: '22:00', e: '06:00', c: '#3fa9ff' },
   { id: 'fl', n: 'Lapper 10 bis 18', k: 'Früh L', s: '10:00', e: '18:00', c: '#ff9a4d' },
   { id: 'sl', n: 'Lapper 18 bis 2', k: 'Spät L', s: '18:00', e: '02:00', c: '#2fb8ad' },
-  { id: 'am', n: 'AP Meckenheim', k: 'AP Meck', s: '', e: '', c: '#a98bff' },
-  { id: 'ar', n: 'AP Rheinbach', k: 'AP RHB', s: '', e: '', c: '#d59bff' },
+  { id: 'am', n: 'AP Meckenheim', k: 'AP Meck', s: '10:00', e: '18:00', c: '#a98bff' },
+  { id: 'ar', n: 'AP Rheinbach', k: 'AP RHB', s: '10:00', e: '18:00', c: '#d59bff' },
   { id: 'so', n: 'Sonstiger Dienst', k: 'Sonst.', s: '', e: '', c: '#d8cdb0', x: true },
   { id: 'nr', n: 'Nürburgring', k: 'Ring', s: '', e: '', c: '#ff5f4d', x: true },
   { id: 'fr', n: 'Frei', k: 'Frei', s: '', e: '', c: '#51565f', o: true },
@@ -54,7 +54,8 @@ const times = (id, f) => { const t = typ(id), h = ['f', 's', 'n'].includes(id), 
 
 const S = { mon: {}, ev: {}, conf: {}, ist: {} };                 /* mon['2027-01-d'].d['05'] = [Dienst] */
 const PN = { ...DK.names, b: 'Beide' }, both = p => p === 'b' ? ['d', 'j'] : [p];
-const types = () => S.conf.types || TYPES;
+/* Früher gespeicherte Dienstarten kennen für die AP noch keine Zeit */
+const types = () => S.conf.types?.map(t => ['am', 'ar'].includes(t.id) && !t.s && !t.e ? { ...t, s: '10:00', e: '18:00' } : t) || TYPES;
 const typ = id => types().find(t => t.id === id) || TYPES.find(t => t.id === id) || { id, n: 'Dienst', k: 'Dienst', s: '', e: '', c: '#777777' };
 const duty = (d, p) => S.mon[d.slice(0, 7) + '-' + p]?.d?.[d.slice(8)] || [];
 const off = x => !!typ(x.t).o;
