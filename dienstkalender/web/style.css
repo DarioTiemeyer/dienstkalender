@@ -152,7 +152,7 @@ body{padding-top:env(safe-area-inset-top)}#dock,#stamp{padding-bottom:max(8px,en
 .zn{font-size:13px;color:var(--dim);padding:0 0 8px 38px;margin-top:-2px}
 .zf{display:grid;gap:10px;padding-top:4px}
 .zs{margin-top:16px;background:var(--bg);border-radius:16px;padding:14px;display:grid;gap:7px}
-.zt{display:grid;grid-template-columns:minmax(0,1fr) 98px 88px;gap:8px;font-size:15px;color:#c9cdd4}.zt span:nth-child(n+2){text-align:right}
+.zt{display:grid;grid-template-columns:minmax(0,1fr) 102px 102px;gap:8px;font-size:15px;color:#c9cdd4}.zt span:nth-child(n+2){text-align:right}
 .zq{font-size:13px;color:var(--dim)}.zg{font-size:19px;font-weight:700;color:var(--ink);padding-bottom:4px}
 .zs p{font-size:14px;color:var(--dim)}.zs p.w{color:var(--acc)}
 #dock{grid-template-columns:1fr 1.25fr .95fr}

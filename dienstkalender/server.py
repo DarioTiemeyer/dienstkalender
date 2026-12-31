@@ -54,6 +54,10 @@ PEOPLE = {
 }
 
 
+# Stundenlohn am Nürburgring: steht nur in den Einstellungen, nie im öffentlichen Code
+RING = {'d': {'von': OPT.get('ring_von_1') or '', 'bis': OPT.get('ring_bis_1') or '9999', **{k: float(OPT.get(f'ring_{o}_1') or 0) for k, o in (('base', 'stunde'), ('sun', 'sonntag'), ('night', 'nacht'))}}} if OPT.get('ring_stunde_1') else {}
+
+
 def setup_problem():
     a, b = PEOPLE['d']['pw'], PEOPLE['j']['pw']
     if len(a) < MIN_PW or len(b) < MIN_PW:
@@ -327,7 +331,7 @@ class App(Base):
         if not p:
             return self.reply(401, {'fehler': 'nicht angemeldet'})
         if path == '/me.js':
-            js = 'window.DK=' + json.dumps({'me': p, 'names': {k: v['name'] for k, v in PEOPLE.items()}}).replace('<', '\\u003c') + ';'
+            js = 'window.DK=' + json.dumps({'me': p, 'names': {k: v['name'] for k, v in PEOPLE.items()}, 'ring': RING}).replace('<', '\\u003c') + ';'
             return self.reply(200, js, TYPES['js'], [('X-Kalender', '1')])
         if path == '/api/state':
             with LOCK:

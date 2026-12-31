@@ -29,14 +29,24 @@ function calc(d0, s, e, ext) {
 const sum = L => L.reduce((o, q) => ({ h: o.h + q.h, e: o.e + q.e }), { h: 0, e: 0 });
 const len = (s, e) => { const w = block({ s, e }); return w ? (w[1] - w[0]) / 60 : 0; };
 
-/* Nürburgring ist kein Polizeidienst: Stunden ja, DuZ nein */
+/* Nürburgring: Stundenlohn je Person aus den Einstellungen, Zulagen für Sonn- und Feiertag und für Nacht kommen einzeln dazu */
+const RCAT = [['base', 'Stundenlohn'], ['sun', 'Sonn- und Feiertag'], ['night', 'Nacht']];
+function ring(p, d0, s, e) {
+  const R = DK.ring?.[p], w = block({ s, e }), out = []; if (!R || !w) return out; const cut = [0, 2, 3, 6, 20, 24];
+  for (let n = 0; n < 2; n++) { const d = plus(d0, n); if (d < R.von || d > R.bis) continue;
+    for (let i = 0; i < 5; i++) { const x = Math.max(w[0], n * 1440 + cut[i] * 60), y = Math.min(w[1], n * 1440 + cut[i + 1] * 60); if (y <= x) continue;
+      const h = (y - x) / 60 * (cut[i] === 2 ? dst(d) : 1), K = ['base']; if (wd(d) === 0 || feast(+d.slice(0, 4)).full.has(d)) K.push('sun'); if (cut[i] >= 20 || cut[i] < 6) K.push('night');
+      if (h) for (const k of K) if (R[k]) out.push({ d, k, h, e: h * R[k] }); } }
+  return out;
+}
+/* Nürburgring ist kein Polizeidienst: kein DuZ, dafür eigener Lohn */
 const paid = t => t !== 'nr';
 const istOf = (d, p) => S.ist[d.slice(0, 7) + '-' + p]?.d?.[d.slice(8)] || {};
 function rows(m, p) {
   const out = [], last = plus(shiftM(m, 1) + '-01', -1);
   for (let d = plus(m + '-01', -1); d <= last; d = plus(d, 1)) {
     const I = istOf(d, p), seen = {}, add = (x, key, gone) => {
-      const i = I[key], z = paid(x.t), w = block(x), v = i && !i.x ? block(i) : null, ext = !!(w && v && w[1] > 1440 && v[1] > w[1]), here = L => L.filter(q => q.d.startsWith(m)), P = z && !gone ? calc(d, x.s, x.e) : [], A = z && v ? calc(d, i.s, i.e, ext) : [];
+      const i = I[key], z = paid(x.t), w = block(x), v = i && !i.x ? block(i) : null, ext = !!(w && v && w[1] > 1440 && v[1] > w[1]), here = L => L.filter(q => q.d.startsWith(m)), P = gone ? [] : z ? calc(d, x.s, x.e) : ring(p, d, x.s, x.e), A = !v ? [] : z ? calc(d, i.s, i.e, ext) : ring(p, d, i.s, i.e);
       const r = { d, x, key, i, gone, own: d.startsWith(m), P: here(P), A: here(A), later: sum(i ? A : P).e - sum(here(i ? A : P)).e, ph: gone ? 0 : len(x.s, x.e), ah: v ? len(i.s, i.e) : 0 };
       if (r.own || r.P.length || r.A.length) out.push(r);
     };
@@ -45,7 +55,7 @@ function rows(m, p) {
   }
   return out;
 }
-window.zeit = { calc, rows, sum };
+window.zeit = { calc, ring, rows, sum };
 
 const eur = n => (Math.round(n * 100 + 1e-6) / 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
 const hrs = n => (Math.round(n * 100) / 100).toLocaleString('de-DE', { maximumFractionDigits: 2 });
@@ -67,9 +77,9 @@ window.zeitList = () => { if (!edit) list(); };
 function row(r) {
   const t = typ(r.x.t), c = safeC(t.c), P = sum(r.P).e, A = sum(r.A).e, z = paid(r.x.t), open_ = edit === id(r), due = r.d <= today();
   const ist = !r.i ? (due ? '<em>Eintragen</em>' : '<span class="dim">–</span>') : r.i.x ? 'Ausgefallen' : rng(r.i.s, r.i.e);
-  const known = r.gone || block(r.x), euro = !z ? '<span class="dim">–</span>' : r.i ? `<b>${eur(A)}</b>${!r.gone && known && eur(A) !== eur(P) ? `<small>geplant ${eur(P)}</small>` : ''}` : `<span class="dim">${known ? eur(P) : '–'}</span>`;
+  const known = r.gone || block(r.x), euro = !z && !(DK.ring?.[zp] && (r.P.length || r.A.length || r.i)) ? '<span class="dim">–</span>' : r.i ? `<b>${eur(A)}</b>${!r.gone && known && eur(A) !== eur(P) ? `<small>geplant ${eur(P)}</small>` : ''}` : `<span class="dim">${known ? eur(P) : '–'}</span>`, unit = !z && (r.P.length || r.A.length) ? '<small>Lohn</small>' : '';
   const note = [r.gone ? 'Nicht mehr im Dienstplan' : '', !r.own ? 'Dienst aus dem Vormonat, hier zählt der Teil ab Mitternacht' : r.later > .004 ? `${eur(r.later)} zählen im Folgemonat` : ''].filter(Boolean).join('. ');
-  return `<div class="zr${open_ ? ' on' : ''}${r.d === today() ? ' now' : ''}"${r.d === today() ? ' aria-current="date"' : ''}><button class="zb" data-id="${esc(id(r))}" aria-expanded="${open_}"><span class="zd">${WD[wd(r.d)]}<b>${+r.d.slice(8)}.</b></span><span><span class="zk" style="--c:${c}">${esc(r.x.n || t.k)}</span><small>${r.gone ? '' : rng(r.x.s, r.x.e)}</small></span><span class="zi">${ist}</span><span class="ze">${euro}</span></button>${note ? `<p class="zn">${note}</p>` : ''}${open_ ? form(r) : ''}</div>`;
+  return `<div class="zr${open_ ? ' on' : ''}${r.d === today() ? ' now' : ''}"${r.d === today() ? ' aria-current="date"' : ''}><button class="zb" data-id="${esc(id(r))}" aria-expanded="${open_}"><span class="zd">${WD[wd(r.d)]}<b>${+r.d.slice(8)}.</b></span><span><span class="zk" style="--c:${c}">${esc(r.x.n || t.k)}</span><small>${r.gone ? '' : rng(r.x.s, r.x.e)}</small></span><span class="zi">${ist}</span><span class="ze">${euro}${unit}</span></button>${note ? `<p class="zn">${note}</p>` : ''}${open_ ? form(r) : ''}</div>`;
 }
 /* Heute ohne Dienst: eigene Zeile, damit der Tag trotzdem zu finden ist */
 const free = T => `<div class="zr now" aria-current="date"><div class="zb"><span class="zd">${WD[wd(T)]}<b>${+T.slice(8)}.</b></span><span class="dim">${esc(duty(T, zp)[0] ? typ(duty(T, zp)[0].t).n : 'Kein Dienst')}</span></div></div>`;
@@ -80,7 +90,7 @@ function days(R) {
 const form = r => { const v = r.i && !r.i.x ? r.i : r.x;
   return `<div class="zf"><div class="two"><label>Tatsächlicher Beginn<input type="time" id="zS" value="${esc(v.s)}"></label><label>Tatsächliches Ende<input type="time" id="zE" value="${esc(v.e)}"></label></div><p class="err" id="zX" role="alert" hidden></p><button class="go" data-a="save">Speichern</button><div class="two">${r.gone ? '' : '<button class="se" data-a="off">Ausgefallen</button>'}${r.i ? '<button class="del" data-a="del">Eintrag löschen</button>' : ''}</div></div>`; };
 function list() {
-  const R = rows(zm, zp), own = R.filter(r => r.own && !r.gone), P = R.flatMap(r => r.P), A = R.flatMap(r => r.A), p = sum(P), a = sum(A), done = own.filter(r => r.i).length, unk = own.filter(r => !block(r.x)).length;
+  const R = rows(zm, zp), own = R.filter(r => r.own && !r.gone), Z = R.filter(r => paid(r.x.t)), N = R.filter(r => !paid(r.x.t)), P = Z.flatMap(r => r.P), A = Z.flatMap(r => r.A), NP = N.flatMap(r => r.P), NA = N.flatMap(r => r.A), p = sum(P), a = sum(A), done = own.filter(r => r.i).length, unk = own.filter(r => !block(r.x)).length;
   $('zM').textContent = MON[zm.slice(5) - 1] + ' ' + zm.slice(0, 4);
   if (!R.length) { $('zL').innerHTML = `<p class="dim">Für ${PN[zp]} sind in diesem Monat keine Dienste eingetragen.</p>`; return; }
   const h = k => R.filter(r => r.own).reduce((n, r) => n + r[k], 0), line = (n, x, y, c = '') => `<div class="zt ${c}"><span>${n}</span><span>${x}</span><span>${y}</span></div>`;
@@ -90,7 +100,7 @@ function list() {
    ${CATS.map(([k, n]) => [n, sum(P.filter(q => q.k === k)), sum(A.filter(q => q.k === k))]).filter(x => x[1].h || x[2].h).map(x => line(x[0], eur(x[1].e), eur(x[2].e))).join('')}
    ${line('DuZ-Stunden', hrs(p.h), hrs(a.h))}${line('Dienststunden', hrs(h('ph')), hrs(h('ah')))}
    <p>${done} von ${own.length} Diensten nachgetragen.${unk ? ` Bei ${unk === 1 ? 'einem Dienst fehlt' : unk + ' Diensten fehlt'} im Plan eine Uhrzeit, ${unk === 1 ? 'er ist' : 'sie sind'} voraussichtlich nicht mitgerechnet.` : ''}</p>
-   ${low(p) || low(a) ? '<p class="w">Ausgezahlt wird DuZ erst bei mehr als 5 DuZ-Stunden im Monat.</p>' : ''}<p>Beträge brutto.${R.some(r => !paid(r.x.t)) ? ' Nürburgring zählt bei den Stunden mit, aber ohne DuZ.' : ''}</p></section>`;
+   ${low(p) || low(a) ? '<p class="w">Ausgezahlt wird DuZ erst bei mehr als 5 DuZ-Stunden im Monat.</p>' : ''}<p>Beträge brutto.${N.length ? ' Nürburgring zählt nur bei den Dienststunden mit.' : ''}</p></section>${NP.length || NA.length ? `<section class="zs"><h3>Nürburgring ${MON[zm.slice(5) - 1]}</h3>${line('', 'Voraussichtlich', 'Tatsächlich', 'zq')}${line('Lohn', eur(sum(NP).e), eur(sum(NA).e), 'zg')}${RCAT.map(([k, n]) => [n, sum(NP.filter(q => q.k === k)), sum(NA.filter(q => q.k === k))]).filter(x => x[1].h || x[2].h).map(x => line(x[0], eur(x[1].e), eur(x[2].e))).join('')}${line('Stunden', hrs(sum(NP.filter(q => q.k === 'base')).h), hrs(sum(NA.filter(q => q.k === 'base')).h))}<p>Beträge brutto.</p></section>` : ''}`;
 }
 function click(e) {
   const act = e.target.closest('[data-a]'), b = e.target.closest('[data-id]');

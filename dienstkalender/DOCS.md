@@ -18,3 +18,5 @@ Unter „Dienstzeiten“ steht je Person der Monat mit geplanter und tatsächlic
 ## Aktionen
 
 `dienstkalender.lesen` gibt Dienste und Termine eines Zeitraums zurück, `dienstkalender.eintragen` ändert sie. Beide sind Administratoren vorbehalten.
+
+Für Dienste am Nürburgring lassen sich in den Einstellungen für Person 1 Stundenlohn, Zulage für Sonn- und Feiertage, Nachtzulage und der Gültigkeitszeitraum hinterlegen (ring_...). Ohne diese Angaben zählen nur die Stunden.

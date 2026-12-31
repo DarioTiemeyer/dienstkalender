@@ -1,5 +1,5 @@
 name: Dienstkalender
-version: "2.3.4"
+version: "2.4.0"
 slug: dienstkalender
 description: Gemeinsamer Schichtkalender mit eigener Anmeldung, erreichbar über Home Assistant
 url: https://github.com/DarioTiemeyer/dienstkalender
@@ -24,3 +24,8 @@ schema:
   passwort_1: password
   name_2: str
   passwort_2: password
+  ring_stunde_1: float(0,200)?
+  ring_sonntag_1: float(0,200)?
+  ring_nacht_1: float(0,200)?
+  ring_von_1: match(^\d{4}-\d\d-\d\d$)?
+  ring_bis_1: match(^\d{4}-\d\d-\d\d$)?
