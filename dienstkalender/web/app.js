@@ -1,5 +1,5 @@
 /* Speicher und Oberfläche */
-let db = null, ready = false, ym = today().slice(0, 7), sel = '', who = 'd', me = 'd', stamp = null, view = '', undoFn = null, tt;
+let db = null, ready = false, ym = today().slice(0, 7), sel = '', who = DK.me, me = DK.me, stamp = null, view = '', undoFn = null, tt;
 const ls = { get: k => { try { return localStorage.getItem('dk_' + k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem('dk_' + k, v); } catch { } } };
 let hidden = new Set((ls.get('hide') || '').split(' ').filter(Boolean));
 
@@ -31,7 +31,9 @@ function putType(d, p, id) {
 }
 
 /* ---- Monat ---- */
-const chip = (x, p) => { const t = typ(x.t), c = safeC(t.c), sub = ['am', 'ar'].includes(x.t) ? '' : x.f || (x.t === 'so' ? x.s : ''); return `<span class="s ${p}" style="--c:${c};--t:${inkOn(c)}">${esc(x.t === 'so' && x.n ? (x.n.length > 7 ? x.n.slice(0, 7).replace(/\s\S*$/, '') : x.n) : t.k)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>`; };
+/* Eigene Dienste stehen oben und kräftig, die des anderen darunter und abgedunkelt */
+const oth = () => me === 'd' ? 'j' : 'd';
+const chip = (x, p) => { const t = typ(x.t), c = safeC(t.c), sub = ['am', 'ar'].includes(x.t) ? '' : x.f || (x.t === 'so' ? x.s : ''); return `<span class="s${p === me ? '' : ' o'}" style="--c:${c};--t:${inkOn(c)}">${esc(x.t === 'so' && x.n ? (x.n.length > 7 ? x.n.slice(0, 7).replace(/\s\S*$/, '') : x.n) : t.k)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>`; };
 /* Sonstiger Dienst neben einem Hauptdienst (z. B. GT) erscheint im Monat klein wie ein Termin */
 const side = (x, L) => x.t === 'so' && L.some(y => y.t !== 'so' && !off(y));
 const mini = (x, p) => `<span class="e" style="--c:var(--${p})">${x.s ? `<i>${esc(x.s)} </i>` : ''}${esc(x.n || typ(x.t).k)}</span>`;
@@ -43,10 +45,10 @@ function draw() {
   for (let w = st; w <= end; w = plus(w, 7)) {
     let need = 0, row = '';
     for (let i = 0; i < 7; i++) {
-      const d = plus(w, i), H = hol(d), E = events(d), a = duty(d, 'd'), b = duty(d, 'j');
-      const lab = [long(d), H?.replace(/\u00ad/g, ''), ...a.map(x => PN.d + ' ' + (x.n || typ(x.t).n)), ...b.map(x => PN.j + ' ' + (x.n || typ(x.t).n)), ...E.map(v => (v.f ? v.f + ' ' : '') + v.t)].filter(Boolean).join(', ');
+      const d = plus(w, i), H = hol(d), E = events(d), a = duty(d, me), b = duty(d, oth());
+      const lab = [long(d), H?.replace(/\u00ad/g, ''), ...a.map(x => PN[me] + ' ' + (x.n || typ(x.t).n)), ...b.map(x => PN[oth()] + ' ' + (x.n || typ(x.t).n)), ...E.map(v => (v.f ? v.f + ' ' : '') + v.t)].filter(Boolean).join(', ');
       need = Math.max(need, 28 + (H ? 13 : 0) + [...a, ...b].reduce((n, x) => n + (side(x, a.includes(x) ? a : b) ? 14 : x.f && !['am', 'ar'].includes(x.t) || x.t === 'so' && x.s ? 29 : 19), 0) + E.length * 14);
-      row += `<button class="day${i > 4 ? ' we' : ''}${d.slice(0, 7) !== ym ? ' off' : ''}${d === T ? ' now' : ''}" data-d="${d}" aria-label="${esc(lab)}">${i ? '' : `<span class="kw">${week(d)}</span>`}<b>${+d.slice(8)}</b>${H ? `<span class="h">${brief(H)}</span>` : ''}${a.filter(x => !side(x, a)).map(x => chip(x, 'd')).join('')}${b.filter(x => !side(x, b)).map(x => chip(x, 'j')).join('')}${a.filter(x => side(x, a)).map(x => mini(x, 'd')).join('')}${b.filter(x => side(x, b)).map(x => mini(x, 'j')).join('')}${E.map(v => `<span class="e" style="--c:${evC(v)}">${v.f ? `<i>${esc(v.f)} </i>` : ''}${esc(v.t.replace(/geburtstag/i, 'Geb.'))}</span>`).join('')}</button>`;
+      row += `<button class="day${i > 4 ? ' we' : ''}${d.slice(0, 7) !== ym ? ' off' : ''}${d === T ? ' now' : ''}" data-d="${d}" aria-label="${esc(lab)}">${i ? '' : `<span class="kw">${week(d)}</span>`}<b>${+d.slice(8)}</b>${H ? `<span class="h">${brief(H)}</span>` : ''}${a.filter(x => !side(x, a)).map(x => chip(x, me)).join('')}${b.filter(x => !side(x, b)).map(x => chip(x, oth())).join('')}${a.filter(x => side(x, a)).map(x => mini(x, me)).join('')}${b.filter(x => side(x, b)).map(x => mini(x, oth())).join('')}${E.map(v => `<span class="e" style="--c:${evC(v)}">${v.f ? `<i>${esc(v.f)} </i>` : ''}${esc(v.t.replace(/geburtstag/i, 'Geb.'))}</span>`).join('')}</button>`;
     }
     h += `<div class="wk" style="flex-grow:${Math.max(62, Math.min(need, 130))}">${row}</div>`;
   }
@@ -117,7 +119,7 @@ function daySheet(d) {
 function addEv(v) { const id = rid(); setEv(id, v); draw(); toast(`${v.t} eingetragen`, () => setEv(id, null)); }
 function dayParts() {
   const H = hol(sel), rows = [];
-  for (const p of ['d', 'j']) duty(sel, p).forEach((x, i) => { const t = typ(x.t); rows.push(`<button class="it" data-p="${p}" data-i="${i}" style="--c:${safeC(t.c)}"><span class="bar"></span><span>${esc(x.n || t.n)}${x.f ? ', ' + esc(x.f === 'WDF' ? 'Wachdienstführer' : x.f) : ''}<small>${PN[p]}${x.s ? ', ' + esc(span(x)) : off(x) ? '' : ', Zeit offen'}</small></span><span class="dim" style="flex:none">${dur(x.s, x.e)}</span></button>`); });
+  for (const p of [me, oth()]) duty(sel, p).forEach((x, i) => { const t = typ(x.t); rows.push(`<button class="it" data-p="${p}" data-i="${i}" style="--c:${safeC(t.c)}"><span class="bar"></span><span>${esc(x.n || t.n)}${x.f ? ', ' + esc(x.f === 'WDF' ? 'Wachdienstführer' : x.f) : ''}<small>${PN[p]}${x.s ? ', ' + esc(span(x)) : off(x) ? '' : ', Zeit offen'}</small></span><span class="dim" style="flex:none">${dur(x.s, x.e)}</span></button>`); });
   for (const v of events(sel)) rows.push(`<button class="it" data-ev="${esc(v.id)}" style="--c:${evC(v)}"><span class="bar"></span><span>${esc(v.t)}<small>${PN[v.p] || 'Beide'}${v.f ? ', ' + esc(v.f) + (v.b ? ' bis ' + esc(v.b) : '') : ', ganztägig'}${v.l ? ', ' + esc(v.l) : ''}</small></span></button>`);
   $('yL').innerHTML = (H ? `<p style="color:var(--b);padding-bottom:4px">${H}</p>` : '') + (rows.length ? `<div class="li">${rows.join('')}</div>` : '<p class="dim">Noch nichts eingetragen.</p>') + clashes(sel).map(c => `<p style="color:var(--acc);padding-top:8px">${esc(c.t)}. ${esc(c.u)}</p>`).join('');
   $('yT').innerHTML = typeChips(t => both(who).every(p => duty(sel, p).some(x => x.t === t.id)));
