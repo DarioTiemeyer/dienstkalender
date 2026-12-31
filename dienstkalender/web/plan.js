@@ -42,7 +42,7 @@ async function readPlan(files, people, mine, more) {
   if (mine === run) throw MSG.ki;
 }
 $('bPlan').onclick = () => can() && planSheet();
-window.planSheet = pre => {
+window.planSheet = (pre, fid) => {
   const kept = Array.isArray(pre); let files = kept ? pre : [], w = me, k = 'plan'; const N = () => S.conf.names || {}, sel = () => both(w), note = {};
   open('plan', 'Einlesen', `${seg('lK', [['plan', 'Dienstplan'], ['termine', 'Etwas anderes']], k)}<div id="lW">${seg('lP', PS, w)}</div><div id="lN" class="two"></div>
    <button class="drop" id="lB">${ico('scan', 30)}<span id="lF">Foto oder Datei hinzufügen</span><small id="lS"></small></button><input type="file" id="lI" multiple hidden accept="image/*,application/pdf,.pdf,.xlsx,.xls,.csv,.ods,.docx,.txt">
@@ -70,7 +70,7 @@ window.planSheet = pre => {
     try {
       const r = await readPlan(files, P, mine, { art: k, hinweis }); if (mine !== run || !r) return;
       if (T) return reviewEv(r);
-      if (!kept && $('lA').checked && P.some(x => r[x.p]?.dienste?.length)) window.fileKeep(files, P.flatMap(x => r[x.p]?.tage || []));
+      if ((kept || $('lA').checked) && P.some(x => r[x.p]?.dienste?.length)) window.fileKeep(files, P.map(x => r[x.p]?.tage || []).sort((a, b) => b.length - a.length)[0], kept && files === pre ? fid : '');
       if (P.some(x => N()[x.p] !== x.name)) setConf({ names: { ...N(), ...Object.fromEntries(P.map(x => [x.p, x.name])) } });
       const step = i => i < P.length && review(r[P[i].p] || {}, P[i].p, P[i].name, i + 1 < P.length ? () => step(i + 1) : null); step(0);
     } catch (e) { if (mine === run && $('lE')) { idle(); er(typeof e === 'string' ? e : MSG.sonst); b.disabled = false; } }

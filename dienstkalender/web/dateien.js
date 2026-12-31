@@ -4,7 +4,7 @@ const PART = 1400000, MAXF = 25 * 1048576, KINDS = [['plan', 'Dienstpläne'], ['
 const OK = /\.(jpe?g|png|webp|pdf|xlsx|xls|csv|ods|docx|txt)$/i, MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', csv: 'text/csv', txt: 'text/plain' };
 const NET = 'Das hat nicht geklappt. Prüfe die Verbindung und versuch es noch einmal.';
 const extOf = n => n.split('.').pop().toLowerCase(), size = n => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' MB';
-const dm = d => `${+d.slice(8, 10)}.${+d.slice(5, 7)}.`, day = t => { const d = new Date(t * 1000); return `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}`; };
+const day = t => { const d = new Date(t * 1000); return `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}`; };
 let kind = 'plan', L = [], run = 0;
 
 async function call(path, body, raw) {
@@ -39,23 +39,41 @@ async function save(f, k, name, step = () => { }) {
   }
   return call('/done', { id, ext, kind: k, name: name || (dull ? `${k === 'plan' ? 'Dienstplan' : ext === 'pdf' ? 'Dokument' : 'Foto'} vom ${day(Date.now() / 1000)}` : base) });
 }
-/* Aus „Einlesen“: Name nach dem gelesenen Zeitraum */
-window.fileKeep = async (files, days) => {
-  const D = days.filter(isD).sort(), n = D.length ? `Dienstplan ${dm(D[0])} bis ${dm(D.at(-1))}${D.at(-1).slice(0, 4)}` : '';
-  try { for (const [i, f] of files.entries()) await save(f, 'plan', n && files.length > 1 ? `${n}, Teil ${i + 1}` : n); } catch (e) { toast('Der Plan wurde nicht abgelegt. ' + e); }
+/* Dienstpläne heißen immer nach Woche und Zeitraum: „KW 1, ab 04.01.-10.01.2027“ */
+const mon = d => plus(d, -((wd(d) + 6) % 7)), dd = d => `${d.slice(8, 10)}.${d.slice(5, 7)}.`;
+function planName(D) {
+  let a = D[0], z = D.at(-1); if (diff(mon(a), z) < 7) { a = mon(a); z = plus(a, 6); }
+  const k = week(a), l = week(z); return `KW ${k === l ? k : k + '-' + l}, ab ${dd(a)}-${dd(z)}${z.slice(0, 4)}`;
+}
+/* Aus „Einlesen“: ablegen, oder einen schon abgelegten Plan passend umbenennen */
+window.fileKeep = async (files, days, id) => {
+  const seq = days.filter(isD), D = [...seq].sort(), W = [...new Set(seq.map(mon))]; if (id && !D.length) return;
+  try {
+    if (id) return await call('/set', { id, name: planName(D) });
+    for (const [i, f] of files.entries()) await save(f, 'plan', !D.length ? '' : files.length === 1 ? planName(D) : W.length === files.length ? planName([W[i]]) : `${planName(D)}, Teil ${i + 1}`);
+  } catch (e) { toast('Der Plan wurde nicht abgelegt. ' + e); }
 };
 
 $('bFiles').innerHTML = ico('file', 20) + '<span>Dateien</span>';
 $('bFiles').onclick = () => can() && sheet();
 function sheet() {
   run++;
-  open('files', 'Dateien', `${seg('fK', KINDS, kind)}<button class="drop fd" id="fB">${ico('file', 26)}<span id="fT"></span><small>Foto, PDF, Excel oder Word bis 25 MB</small></button><input type="file" id="fI" multiple hidden accept="image/*,application/pdf,.pdf,.xlsx,.xls,.csv,.ods,.docx,.txt"><p class="err" id="fE" role="alert" hidden></p><div id="fL" class="li"><p class="dim">Wird geladen</p></div>`);
+  open('files', 'Dateien', `${seg('fK', KINDS, kind)}<button class="drop fd" id="fB">${ico('file', 26)}<span id="fT"></span><small>Foto, PDF, Excel oder Word bis 25 MB</small></button><input type="file" id="fI" multiple hidden accept="image/*,application/pdf,.pdf,.xlsx,.xls,.csv,.ods,.docx,.txt"><div id="fW" class="fw" hidden></div><p class="err" id="fE" role="alert" hidden></p><div id="fL" class="li"><p class="dim">Wird geladen</p></div>`);
   const lab = () => $('fT').textContent = kind === 'plan' ? 'Dienstplan ablegen' : 'Datei ablegen', err = t => { if ($('fE')) { $('fE').textContent = t; $('fE').hidden = !t; } };
-  lab(); segOn('fK', v => { kind = v; lab(); err(''); list(); });
+  lab(); segOn('fK', v => { kind = v; lab(); err(''); $('fW').hidden = true; $('fB').hidden = false; list(); });
   $('fB').onclick = () => $('fI').click();
-  $('fI').onchange = async () => {
-    const F = [...$('fI').files], k = kind, b = $('fB'); $('fI').value = ''; if (!F.length) return; err(''); b.disabled = true;
-    try { for (const [i, f] of F.entries()) await save(f, k, '', p => { if ($('fT')) $('fT').textContent = `${F.length > 1 ? `Datei ${i + 1} von ${F.length}, ` : ''}${Math.round(p * 100)} %`; }); toast(F.length > 1 ? `${F.length} Dateien abgelegt` : 'Datei abgelegt'); }
+  $('fI').onchange = () => { const F = [...$('fI').files]; $('fI').value = ''; err(''); if (F.length) kind === 'plan' ? weeks(F) : put(F, []); };
+  /* Dienstpläne: erst die Woche wählen; steht sie im Dateinamen, ist sie schon eingestellt */
+  const weeks = F => {
+    const M = mon(today()), O = Array.from({ length: 27 }, (_, i) => plus(M, (i - 10) * 7)), pick = (f, i) => { const m = /kw[\s_-]*(\d{1,2})(?!\d)/i.exec(f.name || ''); return m && O.filter(d => week(d) === +m[1]).sort((a, b) => Math.abs(diff(M, a)) - Math.abs(diff(M, b)))[0] || plus(M, i * 7); };
+    $('fW').innerHTML = F.map((f, i) => `<label>${F.length > 1 ? esc(f.name) : 'Welche Woche zeigt der Plan?'}<select id="fw${i}">${O.map(d => `<option value="${d}"${d === pick(f, i) ? ' selected' : ''}>${planName([d])}</option>`).join('')}</select></label>`).join('') + '<button class="go" id="fG">Ablegen</button><button class="se" id="fX">Abbrechen</button>';
+    $('fW').hidden = false; $('fB').hidden = true;
+    const off = () => { $('fW').hidden = true; $('fB').hidden = false; };
+    $('fX').onclick = off; $('fG').onclick = () => { const N = F.map((f, i) => planName([$('fw' + i).value])); off(); put(F, N); };
+  };
+  const put = async (F, N) => {
+    const k = kind, b = $('fB'); b.disabled = true;
+    try { for (const [i, f] of F.entries()) await save(f, k, N[i] || '', p => { if ($('fT')) $('fT').textContent = `${F.length > 1 ? `Datei ${i + 1} von ${F.length}, ` : ''}${Math.round(p * 100)} %`; }); toast(F.length > 1 ? `${F.length} Dateien abgelegt` : 'Datei abgelegt'); }
     catch (e) { err(typeof e === 'string' ? e : NET); }
     if (view === 'files' && $('fT')) { b.disabled = false; lab(); load(); }
   };
@@ -93,7 +111,7 @@ function show(f) {
   $('oB').onclick = sheet; if (see) { $('oM').onclick = () => zoom(z / 1.5); $('oP').onclick = () => zoom(z * 1.5); }
   const file = () => new File([blob], f.name.replace(/[\/\\:]/g, '-') + '.' + f.ext, { type: blob.type });
   $('oS').onclick = async () => { const x = file(); try { if (navigator.canShare?.({ files: [x] })) return await navigator.share({ files: [x] }); } catch (e) { if (e.name === 'AbortError') return; } const a = document.createElement('a'), u = URL.createObjectURL(blob); a.href = u; a.download = x.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 30000); };
-  if ($('oR')) $('oR').onclick = () => window.planSheet([file()]);
+  if ($('oR')) $('oR').onclick = () => window.planSheet([file()], f.id);
   $('oF').onsubmit = async e => { e.preventDefault(); const n = $('oN').value.trim(); if (!n || !can()) return; try { await call('/set', { id: f.id, name: n }); f.name = n; if (alive()) $('dT').textContent = n; toast('Umbenannt'); } catch (x) { err(x); } };
   let sure = false; $('oD').onclick = async () => { if (!can()) return; if (!sure) { sure = true; $('oD').textContent = 'Wirklich löschen? Das geht nicht rückgängig.'; setTimeout(() => { sure = false; if (alive()) $('oD').textContent = 'Datei löschen'; }, 5000); return; } try { await call('/del', { id: f.id }); if (alive()) sheet(); toast('Datei gelöscht'); } catch (x) { err(x); } };
   (async () => {

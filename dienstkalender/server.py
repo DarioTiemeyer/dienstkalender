@@ -5,7 +5,7 @@ Zwei getrennte Anschlüsse, beide nur im internen Netz von Home Assistant:
         custom_components/dienstkalender reicht sie von /dienstkalender/ weiter.
   8099  Statusseite für Home Assistant (Ingress).
 """
-import hashlib, hmac, html, json, os, re, secrets, shutil, threading, time
+import datetime, hashlib, hmac, html, json, os, re, secrets, shutil, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -184,6 +184,15 @@ def clean_files():
     for n in os.listdir(FILE_DIR):
         if n not in FILES:
             os.unlink(os.path.join(FILE_DIR, n))
+    # Namen aus Version 2.6.0 auf „KW 1, ab 04.01.-10.01.2027“ umstellen
+    for v in FILES.values():
+        m = re.fullmatch(r'Dienstplan (\d+)\.(\d+)\. bis (\d+)\.(\d+)\.(\d{4})(, Teil \d+)?', v['name'])
+        if m:
+            d1, m1, d2, m2, y = map(int, m.groups()[:5])
+            a, z = datetime.date(y - (m1 > m2), m1, d1), datetime.date(y, m2, d2)
+            k, l = a.isocalendar()[1], z.isocalendar()[1]
+            v['name'] = f"KW {k if k == l else f'{k}-{l}'}, ab {a:%d.%m.}-{z:%d.%m.%Y}{m[6] or ''}"
+            save('dateien.json', FILES)
 
 
 def files_post(p, op, query, raw):
