@@ -59,7 +59,7 @@ $('bStamp').onclick = () => {
   open('zeit', 'Dienstzeiten', `${seg('zP', PS.slice(0, 2), zp)}<div class="zm"><button class="ib" id="zV" aria-label="Voriger Monat">${ico('prev', 24)}</button><h3 id="zM" aria-live="polite"></h3><button class="ib" id="zN" aria-label="Nächster Monat">${ico('next', 24)}</button></div><div id="zL"></div>`);
   segOn('zP', v => { zp = v; edit = ''; list(); });
   $('zV').onclick = () => { zm = shiftM(zm, -1); edit = ''; list(); }; $('zN').onclick = () => { zm = shiftM(zm, 1); edit = ''; list(); };
-  $('zL').onclick = click; list();
+  $('zL').onclick = click; list(); $('zL').querySelector('.now')?.scrollIntoView({ block: 'center' });
 };
 /* Neue Daten vom Server: eine gerade offene Eingabe bleibt stehen */
 window.zeitList = () => { if (!edit) list(); };
@@ -69,7 +69,13 @@ function row(r) {
   const ist = !r.i ? (due ? '<em>Eintragen</em>' : '<span class="dim">–</span>') : r.i.x ? 'Ausgefallen' : rng(r.i.s, r.i.e);
   const known = r.gone || block(r.x), euro = !z ? '<span class="dim">–</span>' : r.i ? `<b>${eur(A)}</b>${!r.gone && known && eur(A) !== eur(P) ? `<small>geplant ${eur(P)}</small>` : ''}` : `<span class="dim">${known ? eur(P) : '–'}</span>`;
   const note = [r.gone ? 'Nicht mehr im Dienstplan' : '', !r.own ? 'Dienst aus dem Vormonat, hier zählt der Teil ab Mitternacht' : r.later > .004 ? `${eur(r.later)} zählen im Folgemonat` : ''].filter(Boolean).join('. ');
-  return `<div class="zr${open_ ? ' on' : ''}"><button class="zb" data-id="${esc(id(r))}" aria-expanded="${open_}"><span class="zd">${WD[wd(r.d)]}<b>${+r.d.slice(8)}.</b></span><span><span class="zk" style="--c:${c}">${esc(r.x.n || t.k)}</span><small>${r.gone ? '' : rng(r.x.s, r.x.e)}</small></span><span class="zi">${ist}</span><span class="ze">${euro}</span></button>${note ? `<p class="zn">${note}</p>` : ''}${open_ ? form(r) : ''}</div>`;
+  return `<div class="zr${open_ ? ' on' : ''}${r.d === today() ? ' now' : ''}"${r.d === today() ? ' aria-current="date"' : ''}><button class="zb" data-id="${esc(id(r))}" aria-expanded="${open_}"><span class="zd">${WD[wd(r.d)]}<b>${+r.d.slice(8)}.</b></span><span><span class="zk" style="--c:${c}">${esc(r.x.n || t.k)}</span><small>${r.gone ? '' : rng(r.x.s, r.x.e)}</small></span><span class="zi">${ist}</span><span class="ze">${euro}</span></button>${note ? `<p class="zn">${note}</p>` : ''}${open_ ? form(r) : ''}</div>`;
+}
+/* Heute ohne Dienst: eigene Zeile, damit der Tag trotzdem zu finden ist */
+const free = T => `<div class="zr now" aria-current="date"><div class="zb"><span class="zd">${WD[wd(T)]}<b>${+T.slice(8)}.</b></span><span class="dim">${esc(duty(T, zp)[0] ? typ(duty(T, zp)[0].t).n : 'Kein Dienst')}</span></div></div>`;
+function days(R) {
+  const T = today(), H = R.map(row); if (T.slice(0, 7) !== zm || R.some(r => r.d === T)) return H.join('');
+  const i = R.findIndex(r => r.d > T); H.splice(i < 0 ? H.length : i, 0, free(T)); return H.join('');
 }
 const form = r => { const v = r.i && !r.i.x ? r.i : r.x;
   return `<div class="zf"><div class="two"><label>Tatsächlicher Beginn<input type="time" id="zS" value="${esc(v.s)}"></label><label>Tatsächliches Ende<input type="time" id="zE" value="${esc(v.e)}"></label></div><p class="err" id="zX" role="alert" hidden></p><button class="go" data-a="save">Speichern</button><div class="two">${r.gone ? '' : '<button class="se" data-a="off">Ausgefallen</button>'}${r.i ? '<button class="del" data-a="del">Eintrag löschen</button>' : ''}</div></div>`; };
@@ -79,7 +85,7 @@ function list() {
   if (!R.length) { $('zL').innerHTML = `<p class="dim">Für ${PN[zp]} sind in diesem Monat keine Dienste eingetragen.</p>`; return; }
   const h = k => R.filter(r => r.own).reduce((n, r) => n + r[k], 0), line = (n, x, y, c = '') => `<div class="zt ${c}"><span>${n}</span><span>${x}</span><span>${y}</span></div>`;
   const low = t => t.h > 0 && t.h <= 5;
-  $('zL').innerHTML = `<div class="zh"><span>Tag</span><span>Dienst</span><span>Tatsächlich</span><span>DuZ</span></div>${R.map(row).join('')}
+  $('zL').innerHTML = `<div class="zh"><span>Tag</span><span>Dienst</span><span>Tatsächlich</span><span>DuZ</span></div>${days(R)}
    <section class="zs"><h3>Summe ${MON[zm.slice(5) - 1]}</h3>${line('', 'Voraussichtlich', 'Tatsächlich', 'zq')}${line('DuZ', eur(p.e), eur(a.e), 'zg')}
    ${CATS.map(([k, n]) => [n, sum(P.filter(q => q.k === k)), sum(A.filter(q => q.k === k))]).filter(x => x[1].h || x[2].h).map(x => line(x[0], eur(x[1].e), eur(x[2].e))).join('')}
    ${line('DuZ-Stunden', hrs(p.h), hrs(a.h))}${line('Dienststunden', hrs(h('ph')), hrs(h('ah')))}
