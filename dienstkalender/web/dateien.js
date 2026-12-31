@@ -45,7 +45,8 @@ function planName(D) {
   let a = D[0], z = D.at(-1); if (diff(mon(a), z) < 7) { a = mon(a); z = plus(a, 6); }
   const k = week(a), l = week(z); return `KW ${k === l ? k : k + '-' + l}, ab ${dd(a)}-${dd(z)}${z.slice(0, 4)}`;
 }
-const weekList = () => { const M = mon(today()); return Array.from({ length: 27 }, (_, i) => plus(M, (i - 10) * 7)); };
+/* Diese Woche zuerst, dann die kommenden, zuletzt die vergangenen */
+const weekList = () => { const M = mon(today()); return Array.from({ length: 27 }, (_, i) => plus(M, (i < 17 ? i : 16 - i) * 7)); };
 /* Andere Dateien heißen nach ihrem Termin: „Gerichtstermin AG Bonn, 26.02.2027“ */
 const dated = (t, a, z) => { const n = String(t).split(',')[0].replace(/^GT\b/, 'Gerichtstermin').trim().slice(0, 55), y = d => d.slice(0, 4); return `${n}, ${z && z > a ? `${dd(a)}${y(a) === y(z) ? '' : y(a)}-${dd(z)}${y(z)}` : dd(a) + y(a)}`; };
 function dates() {
@@ -86,18 +87,18 @@ function sheet() {
     $('fW').innerHTML = F.map((f, i) => `<label>${F.length > 1 ? esc(f.name) : 'Wie soll die Datei heißen?'}<select id="fw${i}"><option value="">Name der Datei behalten</option><option value="*">Claude liest den Namen aus (ein paar Cent)</option>${D.length ? `<optgroup label="Nach Termin benennen">${opts(D)}</optgroup>` : ''}</select></label>`).join('') + '<button class="go" id="fG">Ablegen</button><button class="se" id="fX">Abbrechen</button>'; $('fW').onchange = null;
     $('fW').hidden = false; $('fB').hidden = true; $('fX').onclick = off; $('fG').onclick = () => { const N = F.map((f, i) => $('fw' + i).value); off(); put(F, N); };
   };
-  /* Dienstpläne: erst die Woche wählen; steht sie im Dateinamen, ist sie schon eingestellt */
+  /* Dienstpläne: die Woche wird immer selbst gewählt. Ein Vorschlag sähe aus, als wäre der Plan gelesen worden. */
   const weeks = F => {
-    const M = mon(today()), O = weekList(), pick = (f, i) => { const m = /kw[\s_-]*(\d{1,2})(?!\d)/i.exec(f.name || ''); return m && O.filter(d => week(d) === +m[1]).sort((a, b) => Math.abs(diff(M, a)) - Math.abs(diff(M, b)))[0] || plus(M, i * 7); };
-    $('fW').innerHTML = F.map((f, i) => `<label>${F.length > 1 ? esc(f.name) : 'Welche Woche zeigt der Plan?'}<select id="fw${i}">${O.map(d => `<option value="${d}"${d === pick(f, i) ? ' selected' : ''}>${planName([d])}</option>`).join('')}</select></label>`).join('') + '<div class="fw" id="fO" hidden><p id="fOt"></p>' + seg('fOc', [['b', 'Beide behalten'], ['r', 'Alten ersetzen']], 'b') + '<p class="dim" id="fOd"></p></div><button class="go" id="fG">Ablegen</button><button class="se" id="fX">Abbrechen</button>';
+    const O = weekList(), U = F.map(f => f.type.startsWith('image/') ? URL.createObjectURL(f) : '');
+    $('fW').innerHTML = '<p>Welche Woche zeigt der Plan?</p>' + F.map((f, i) => `<div class="fp">${U[i] ? `<img src="${U[i]}" alt="">` : `<span class="ft">${esc(extOf(f.name || '').slice(0, 4))}</span>`}<label>${esc(f.name || 'Foto')}<select id="fw${i}"><option value="">Woche auswählen</option>${O.map(d => `<option value="${d}">${planName([d])}</option>`).join('')}</select></label></div>`).join('') + '<div class="fw" id="fO" hidden><p id="fOt"></p>' + seg('fOc', [['b', 'Beide behalten'], ['r', 'Alten ersetzen']], 'b') + '<p class="dim" id="fOd"></p></div><button class="go" id="fG">Ablegen</button><button class="se" id="fX">Abbrechen</button>';
     $('fW').hidden = false; $('fB').hidden = true;
     /* Gibt es die Woche schon: ersetzen anbieten, sonst bleibt der alte Plan als älterer Stand */
-    const names = () => F.map((f, i) => planName([$('fw' + i).value])), old = () => L.filter(x => x.kind === 'plan' && names().includes(x.name));
-    const look = () => { const O = old(); $('fO').hidden = !O.length; const K = [...new Set(O.map(x => x.name.split(',')[0]))]; $('fOt').textContent = `${K.join(' und ')} ${K.length > 1 ? 'liegen' : 'liegt'} schon in der Ablage.`; };
+    const names = () => F.map((f, i) => $('fw' + i).value).map(d => d && planName([d])), old = () => L.filter(x => x.kind === 'plan' && names().includes(x.name));
+    const look = () => { const O = old(); $('fG').disabled = names().includes(''); $('fO').hidden = !O.length; const K = [...new Set(O.map(x => x.name.split(',')[0]))]; $('fOt').textContent = `${K.join(' und ')} ${K.length > 1 ? 'liegen' : 'liegt'} schon in der Ablage.`; };
     const say = v => $('fOd').textContent = v === 'r' ? 'Der alte Plan wird endgültig gelöscht.' : 'Der alte Plan bleibt als „Älterer Stand“ erhalten.';
     say('b'); segOn('fOc', say);
     look(); $('fW').onchange = e => { if (e.target.tagName === 'SELECT') look(); };
-    const off = () => { $('fW').hidden = true; $('fB').hidden = false; };
+    const off = () => { $('fW').hidden = true; $('fB').hidden = false; for (const u of U) if (u) URL.revokeObjectURL(u); };
     $('fX').onclick = off; $('fG').onclick = () => { const N = names(), O = segV('fOc') === 'r' ? old() : []; off(); put(F, N, O); };
   };
   const put = async (F, N, O = []) => {

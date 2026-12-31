@@ -164,6 +164,7 @@ body{padding-top:env(safe-area-inset-top)}#dock,#stamp{padding-bottom:max(8px,en
 h2:focus-visible{outline:none}
 /* Dateien */
 .fw{display:grid;gap:10px}#fOd{font-size:14px}
+.fp{display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px;align-items:center}.fp img{width:72px;height:72px;object-fit:cover;border-radius:10px}.fp .ft{width:72px;height:72px}.fp label{overflow-wrap:anywhere}
 .drop.fd{min-height:96px}.drop:disabled{opacity:.6}
 .ft{flex:none!important;width:46px;height:40px;display:grid;place-items:center;border-radius:10px;background:var(--up);font-size:13px;font-weight:700;text-transform:uppercase;color:#c9cdd4}
 #fL .it{font-weight:600}#fL .it small{font-weight:400}#fL .it svg{color:var(--dim)}#fL .it>span{overflow-wrap:anywhere}
