@@ -46,6 +46,20 @@ function planName(D) {
   const k = week(a), l = week(z); return `KW ${k === l ? k : k + '-' + l}, ab ${dd(a)}-${dd(z)}${z.slice(0, 4)}`;
 }
 const weekList = () => { const M = mon(today()); return Array.from({ length: 27 }, (_, i) => plus(M, (i - 10) * 7)); };
+/* Andere Dateien heißen nach ihrem Termin: „Gerichtstermin AG Bonn, 26.02.2027“ */
+const dated = (t, a, z) => { const n = String(t).split(',')[0].replace(/^GT\b/, 'Gerichtstermin').trim().slice(0, 55), y = d => d.slice(0, 4); return `${n}, ${z && z > a ? `${dd(a)}${y(a) === y(z) ? '' : y(a)}-${dd(z)}${y(z)}` : dd(a) + y(a)}`; };
+function dates() {
+  const A = plus(today(), -90), Z = plus(today(), 400), M = new Map(), add = (n, d) => { if (!M.has(n)) M.set(n, d); };
+  for (const v of Object.values(S.ev)) if (!v.r && !/geburtstag/i.test(v.t) && v.s >= A && v.s <= Z) add(dated(v.t, v.s, v.e), v.s);
+  for (let d = A; d <= Z; d = plus(d, 1)) for (const p of ['d', 'j']) for (const x of duty(d, p)) if (x.t === 'so' && x.n) add(dated(x.n, d), d);
+  const T = today(), L = [...M].sort((a, b) => a[1].localeCompare(b[1])); return [...L.filter(x => x[1] >= T), ...L.filter(x => x[1] < T).reverse()].map(x => x[0]);
+}
+const opts = (A, v) => A.map(n => `<option value="${esc(n)}"${n === v ? ' selected' : ''}>${esc(n)}</option>`).join('');
+async function suggest(file) {
+  const r = await window.askFile(file, 'Es geht nur um einen passenden Namen für diese Datei. Liefere genau einen Eintrag: den wichtigsten Termin oder Zeitraum, um den es im Dokument geht, auch wenn er vergangen ist, nicht das Datum des Schreibens. titel = kurzer, logischer Name des Dokuments ohne Datum, höchstens 40 Zeichen, z. B. Ladung AG Bonn oder Trainingsplan. datum = Tag des Termins oder erster Tag des Zeitraums, bis_datum = letzter Tag eines Zeitraums. Keine Namen fremder Personen im titel. wiederholung weglassen.');
+  if (!r) return ''; const x = (r.termine || []).find(x => isD(x?.datum) && x.titel); if (!x) throw 'Claude hat in der Datei kein Datum gefunden.';
+  return dated(x.titel, x.datum, isD(x.bis_datum) ? x.bis_datum : '');
+}
 /* Aus „Einlesen“: ablegen, oder einen schon abgelegten Plan passend umbenennen */
 window.fileKeep = async (files, days, id) => {
   const seq = days.filter(isD), D = [...seq].sort(), W = [...new Set(seq.map(mon))]; if (id && !D.length) return;
@@ -66,7 +80,12 @@ function sheet() {
   const lab = () => $('fT').textContent = kind === 'plan' ? 'Dienstplan ablegen' : 'Datei ablegen', err = t => { if ($('fE')) { $('fE').textContent = t; $('fE').hidden = !t; } };
   lab(); segOn('fK', v => { kind = v; lab(); err(''); $('fW').hidden = true; $('fB').hidden = false; list(); });
   $('fB').onclick = () => $('fI').click();
-  $('fI').onchange = () => { const F = [...$('fI').files]; $('fI').value = ''; err(''); if (F.length) kind === 'plan' ? weeks(F) : put(F, []); };
+  $('fI').onchange = () => { const F = [...$('fI').files]; $('fI').value = ''; err(''); if (F.length) kind === 'plan' ? weeks(F) : names_(F); };
+  const names_ = F => {
+    const D = dates(), off = () => { $('fW').hidden = true; $('fB').hidden = false; };
+    $('fW').innerHTML = F.map((f, i) => `<label>${F.length > 1 ? esc(f.name) : 'Wie soll die Datei heißen?'}<select id="fw${i}"><option value="">Name der Datei behalten</option><option value="*">Claude liest den Namen aus (ein paar Cent)</option>${D.length ? `<optgroup label="Nach Termin benennen">${opts(D)}</optgroup>` : ''}</select></label>`).join('') + '<button class="go" id="fG">Ablegen</button><button class="se" id="fX">Abbrechen</button>'; $('fW').onchange = null;
+    $('fW').hidden = false; $('fB').hidden = true; $('fX').onclick = off; $('fG').onclick = () => { const N = F.map((f, i) => $('fw' + i).value); off(); put(F, N); };
+  };
   /* Dienstpläne: erst die Woche wählen; steht sie im Dateinamen, ist sie schon eingestellt */
   const weeks = F => {
     const M = mon(today()), O = weekList(), pick = (f, i) => { const m = /kw[\s_-]*(\d{1,2})(?!\d)/i.exec(f.name || ''); return m && O.filter(d => week(d) === +m[1]).sort((a, b) => Math.abs(diff(M, a)) - Math.abs(diff(M, b)))[0] || plus(M, i * 7); };
@@ -83,7 +102,8 @@ function sheet() {
   };
   const put = async (F, N, O = []) => {
     const k = kind, b = $('fB'), dup = [], keep = new Set(); b.disabled = true;
-    try { for (const [i, f] of F.entries()) { const r = await save(f, k, N[i] || '', p => { if ($('fT')) $('fT').textContent = `${F.length > 1 ? `Datei ${i + 1} von ${F.length}, ` : ''}${Math.round(p * 100)} %`; }); keep.add(r.id); if (r.dup) dup.push(r.dup); }
+    try { for (const [i, f] of F.entries()) { const ask = N[i] === '*', r = await save(f, k, ask ? '' : N[i] || '', p => { if ($('fT')) $('fT').textContent = `${F.length > 1 ? `Datei ${i + 1} von ${F.length}, ` : ''}${Math.round(p * 100)} %`; }); keep.add(r.id); if (r.dup) dup.push(r.dup);
+        if (ask && !r.dup) { if ($('fT')) $('fT').textContent = 'Name wird gelesen'; const n = await suggest(f); if (n) await call('/set', { id: r.id, name: n }); } }
       for (const x of O) if (!keep.has(x.id)) await call('/del', { id: x.id });
       const n = F.length - dup.length; toast([n ? n > 1 ? `${n} Dateien abgelegt` : 'Datei abgelegt' : '', dup.length ? `Schon in der Ablage: ${[...new Set(dup)].join('; ')}` : ''].filter(Boolean).join('. ')); }
     catch (e) { err(typeof e === 'string' ? e : NET); }
@@ -120,18 +140,20 @@ function show(f) {
   open('file', f.name, `<div class="fb"><button class="se" id="oB">${ico('prev', 20)}Alle Dateien</button><span class="sp"></span>${see ? '<button class="se" id="oM" aria-label="Verkleinern">−</button><button class="se" id="oP" aria-label="Vergrößern">+</button>' : ''}</div>
    <div class="fv" id="oV" tabindex="0" aria-label="Ansicht"><div id="oW"><p class="dim">Wird geladen</p></div></div><p class="err" id="oE" role="alert" hidden></p>
    ${f.kind === 'plan' ? '<button class="go" id="oR" disabled>Dienste daraus einlesen</button>' : ''}<button class="se" id="oS" disabled>Teilen oder sichern</button>
-   ${f.kind === 'plan' ? `<label>Woche des Plans<select id="oK">${N.includes(f.name) ? '' : `<option value="" selected>${esc(f.name)}</option>`}${N.map(n => `<option${n === f.name ? ' selected' : ''}>${n}</option>`).join('')}</select></label>` : `<form class="q" id="oF"><input id="oN" value="${esc(f.name)}" maxlength="80" aria-label="Name der Datei"><button class="se">Umbenennen</button></form>`}<button class="del" id="oD">Datei löschen</button>`);
+   ${f.kind === 'plan' ? `<label>Woche des Plans<select id="oK">${N.includes(f.name) ? '' : `<option value="" selected>${esc(f.name)}</option>`}${N.map(n => `<option${n === f.name ? ' selected' : ''}>${n}</option>`).join('')}</select></label>` : `<form class="q" id="oF"><input id="oN" value="${esc(f.name)}" maxlength="80" aria-label="Name der Datei"><button class="se">Umbenennen</button></form><label>Nach Termin benennen<select id="oT"><option value="">Termin auswählen</option>${opts(dates(), f.name)}</select></label><button class="se" id="oA" disabled>Claude den Namen auslesen lassen</button><p class="dim" style="font-size:14px;margin-top:-6px">Das kostet ein paar Cent. Nach Termin benennen ist kostenlos.</p>`}<button class="del" id="oD">Datei löschen</button>`);
   const err = t => { if (alive()) { $('oE').textContent = t; $('oE').hidden = false; } }, zoom = n => { const v = $('oV'), x = (v.scrollLeft + v.clientWidth / 2) / v.scrollWidth, y = (v.scrollTop + v.clientHeight / 2) / v.scrollHeight; z = Math.max(1, Math.min(5, n)); $('oW').style.width = z * 100 + '%'; v.scrollLeft = x * v.scrollWidth - v.clientWidth / 2; v.scrollTop = y * v.scrollHeight - v.clientHeight / 2; };
   $('oB').onclick = sheet; if (see) { $('oM').onclick = () => zoom(z / 1.5); $('oP').onclick = () => zoom(z * 1.5); }
   const file = () => new File([blob], f.name.replace(/[\/\\:]/g, '-') + '.' + f.ext, { type: blob.type });
   $('oS').onclick = async () => { const x = file(); try { if (navigator.canShare?.({ files: [x] })) return await navigator.share({ files: [x] }); } catch (e) { if (e.name === 'AbortError') return; } const a = document.createElement('a'), u = URL.createObjectURL(blob); a.href = u; a.download = x.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 30000); };
   if ($('oR')) $('oR').onclick = () => window.planSheet([file()], f.id);
-  const rename = async n => { if (!n || n === f.name || !can()) return; try { await call('/set', { id: f.id, name: n }); f.name = n; if (alive()) $('dT').textContent = n; toast('Umbenannt'); } catch (x) { err(x); } };
+  const rename = async n => { if (!n || n === f.name || !can()) return; try { await call('/set', { id: f.id, name: n }); f.name = n; if (alive()) { $('dT').textContent = n; if ($('oN')) $('oN').value = n; } toast('Umbenannt'); } catch (x) { err(x); } };
   if ($('oK')) $('oK').onchange = () => rename($('oK').value); else $('oF').onsubmit = e => { e.preventDefault(); rename($('oN').value.trim()); };
+  if ($('oT')) $('oT').onchange = () => rename($('oT').value);
+  if ($('oA')) $('oA').onclick = async () => { if (!can()) return; const b = $('oA'); b.disabled = true; b.textContent = 'Wird gelesen'; try { const n = await suggest(file()); if (n) await rename(n); } catch (x) { err(typeof x === 'string' ? x : NET); } if (alive()) { b.disabled = false; b.textContent = 'Claude den Namen auslesen lassen'; } };
   let sure = false; $('oD').onclick = async () => { if (!can()) return; if (!sure) { sure = true; $('oD').textContent = 'Wirklich löschen? Das geht nicht rückgängig.'; setTimeout(() => { sure = false; if (alive()) $('oD').textContent = 'Datei löschen'; }, 5000); return; } try { await call('/del', { id: f.id }); if (alive()) sheet(); toast('Datei gelöscht'); } catch (x) { err(x); } };
   (async () => {
     try { const r = await fetch('api/files/' + f.id, { headers: { 'X-Kalender': '1' } }); if (!r.ok) throw 0; blob = new Blob([await r.arrayBuffer()], { type: MIME[f.ext] || 'application/octet-stream' }); } catch { if (alive()) $('oW').innerHTML = ''; return err('Die Datei lässt sich gerade nicht laden.'); }
-    if (!alive()) return; $('oS').disabled = false; if ($('oR')) $('oR').disabled = false; const w = $('oW'); w.innerHTML = '';
+    if (!alive()) return; $('oS').disabled = false; for (const i of ['oR', 'oA']) if ($(i)) $(i).disabled = false; const w = $('oW'); w.innerHTML = '';
     if (!see) { w.innerHTML = '<p class="dim">Eine Vorschau gibt es nur für Fotos und PDF. Über „Teilen oder sichern“ kannst du die Datei öffnen.</p>'; return; }
     try { if (f.ext === 'pdf') await pages(blob, w, alive); else pic(w, blob, f.name); } catch { err('Die Vorschau klappt nicht. Über „Teilen oder sichern“ kannst du die Datei öffnen.'); }
   })();

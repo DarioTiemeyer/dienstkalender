@@ -41,6 +41,8 @@ async function readPlan(files, people, mine, more) {
   }
   if (mine === run) throw MSG.ki;
 }
+/* Für die Dateiablage: eine einzelne Datei mit eigener Frage lesen lassen */
+window.askFile = (file, hinweis) => readPlan([file], ['d', 'j'].map(p => ({ p, name: PN[p] })), ++run, { art: 'termine', hinweis });
 $('bPlan').onclick = () => can() && planSheet();
 window.planSheet = (pre, fid) => {
   const kept = Array.isArray(pre); let files = kept ? pre : [], w = me, k = 'plan'; const N = () => S.conf.names || {}, sel = () => both(w), note = {};
