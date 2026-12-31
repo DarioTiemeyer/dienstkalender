@@ -1,0 +1,106 @@
+/* Dateiablage: Dienstpläne und andere Dateien, für beide sichtbar. Große Dateien gehen in Stücken zum Server. */
+{
+const PART = 1400000, MAXF = 25 * 1048576, KINDS = [['plan', 'Dienstpläne'], ['sonst', 'Weitere Dateien']];
+const OK = /\.(jpe?g|png|webp|pdf|xlsx|xls|csv|ods|docx|txt)$/i, MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', csv: 'text/csv', txt: 'text/plain' };
+const NET = 'Das hat nicht geklappt. Prüfe die Verbindung und versuch es noch einmal.';
+const extOf = n => n.split('.').pop().toLowerCase(), size = n => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' MB';
+const dm = d => `${+d.slice(8, 10)}.${+d.slice(5, 7)}.`, day = t => { const d = new Date(t * 1000); return `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}`; };
+let kind = 'plan', L = [], run = 0;
+
+async function call(path, body, raw) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 60000);
+  try {
+    const r = await fetch('api/files' + path, { cache: 'no-store', signal: c.signal, headers: { 'X-Kalender': '1' }, ...(body === undefined ? {} : { method: 'POST', body: raw ? body : JSON.stringify(body) }) });
+    if (r.status === 401) { location.reload(); throw NET; }
+    if (r.status === 507) throw 'Die Ablage ist voll. Lösche zuerst alte Dateien.';
+    if (!r.ok) throw NET; return await r.json();
+  } catch (e) { throw typeof e === 'string' ? e : NET; } finally { clearTimeout(t); }
+}
+/* iPhone-Fotos im HEIC-Format werden zu JPEG, damit sie überall lesbar sind */
+async function ready_(f) {
+  let n = f.name || 'Datei', b = f;
+  if (/\.hei[cf]$/i.test(n) || /hei[cf]/.test(f.type)) {
+    const u = URL.createObjectURL(f);
+    try { const i = new Image(); i.src = u; await i.decode(); const s = Math.min(1, 3600 / Math.max(i.naturalWidth, i.naturalHeight)), c = document.createElement('canvas'); c.width = i.naturalWidth * s; c.height = i.naturalHeight * s; c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); b = await new Promise((r, j) => c.toBlob(x => x ? r(x) : j(), 'image/jpeg', .9)); n = n.replace(/\.\w+$/, '') + '.jpg'; }
+    catch { throw `„${n}“ lässt sich nicht als Bild lesen.`; } finally { URL.revokeObjectURL(u); }
+  } else if (!OK.test(n) && /^image\/(jpeg|png|webp)$/.test(f.type)) n += '.' + f.type.split('/')[1];
+  if (!OK.test(n)) throw `„${n}“ kann ich nicht ablegen. Es gehen Foto, PDF, Excel, Word und Text.`;
+  if (b.size > MAXF) throw `„${n}“ ist zu groß. Erlaubt sind 25 MB.`;
+  if (!b.size) throw `„${n}“ ist leer.`;
+  return { n, b };
+}
+async function save(f, k, name, step = () => { }) {
+  const { n, b } = await ready_(f), ext = extOf(n), base = n.replace(/\.\w+$/, ''), dull = /^(image|img|foto|photo|scan|datei)?[\s_-]*[\d\s_-]*$/i.test(base) || /^[0-9a-f-]{20,}$/i.test(base);
+  const { id } = await call('/start', { size: b.size });
+  for (let o = 0; o < b.size; o += PART) {
+    const send = () => call(`/part?id=${id}&off=${o}`, b.slice(o, o + PART), true);
+    try { await send(); } catch { await send(); }
+    step(Math.min(1, (o + PART) / b.size));
+  }
+  return call('/done', { id, ext, kind: k, name: name || (dull ? `${k === 'plan' ? 'Dienstplan' : ext === 'pdf' ? 'Dokument' : 'Foto'} vom ${day(Date.now() / 1000)}` : base) });
+}
+/* Aus „Einlesen“: Name nach dem gelesenen Zeitraum */
+window.fileKeep = async (files, days) => {
+  const D = days.filter(isD).sort(), n = D.length ? `Dienstplan ${dm(D[0])} bis ${dm(D.at(-1))}${D.at(-1).slice(0, 4)}` : '';
+  try { for (const [i, f] of files.entries()) await save(f, 'plan', n && files.length > 1 ? `${n}, Teil ${i + 1}` : n); } catch (e) { toast('Der Plan wurde nicht abgelegt. ' + e); }
+};
+
+$('bFiles').innerHTML = ico('file', 20) + '<span>Dateien</span>';
+$('bFiles').onclick = () => can() && sheet();
+function sheet() {
+  run++;
+  open('files', 'Dateien', `${seg('fK', KINDS, kind)}<button class="drop fd" id="fB">${ico('file', 26)}<span id="fT"></span><small>Foto, PDF, Excel oder Word bis 25 MB</small></button><input type="file" id="fI" multiple hidden accept="image/*,application/pdf,.pdf,.xlsx,.xls,.csv,.ods,.docx,.txt"><p class="err" id="fE" role="alert" hidden></p><div id="fL" class="li"><p class="dim">Wird geladen</p></div>`);
+  const lab = () => $('fT').textContent = kind === 'plan' ? 'Dienstplan ablegen' : 'Datei ablegen', err = t => { if ($('fE')) { $('fE').textContent = t; $('fE').hidden = !t; } };
+  lab(); segOn('fK', v => { kind = v; lab(); err(''); list(); });
+  $('fB').onclick = () => $('fI').click();
+  $('fI').onchange = async () => {
+    const F = [...$('fI').files], k = kind, b = $('fB'); $('fI').value = ''; if (!F.length) return; err(''); b.disabled = true;
+    try { for (const [i, f] of F.entries()) await save(f, k, '', p => { if ($('fT')) $('fT').textContent = `${F.length > 1 ? `Datei ${i + 1} von ${F.length}, ` : ''}${Math.round(p * 100)} %`; }); toast(F.length > 1 ? `${F.length} Dateien abgelegt` : 'Datei abgelegt'); }
+    catch (e) { err(typeof e === 'string' ? e : NET); }
+    if (view === 'files' && $('fT')) { b.disabled = false; lab(); load(); }
+  };
+  $('fL').onclick = e => { const b = e.target.closest('[data-f]'); if (b) show(L.find(f => f.id === b.dataset.f)); };
+  load();
+}
+async function load() { const m = run; try { L = (await call('')).files; if (m === run && view === 'files') list(); } catch (e) { if (m === run && view === 'files') $('fL').innerHTML = `<p class="err">${esc(e)}</p>`; } }
+function list() {
+  if (!$('fL')) return; const A = L.filter(f => f.kind === kind);
+  $('fL').innerHTML = A.map(f => `<button class="it" data-f="${esc(f.id)}"><span class="ft">${esc(f.ext === 'jpeg' ? 'jpg' : f.ext)}</span><span>${esc(f.name)}<small>${day(f.t)}, ${esc(PN[f.p])}, ${size(f.size)}</small></span>${ico('next', 18)}</button>`).join('') || `<p class="dim">${kind === 'plan' ? 'Noch kein Dienstplan abgelegt.' : 'Noch keine Datei abgelegt.'}</p>`;
+}
+
+/* ---- Ansehen ---- */
+async function pages(blob, box, alive) {
+  const P = await import('./pdfjs.js'); P.GlobalWorkerOptions.workerSrc = new URL('pdfjs-worker.js', document.baseURI).href;
+  const task = P.getDocument({ data: await blob.arrayBuffer(), isEvalSupported: false }), pdf = await task.promise, n = Math.min(pdf.numPages, 20);
+  for (let i = 1; i <= n && alive(); i++) {
+    const g = await pdf.getPage(i), v = g.getViewport({ scale: 1 }), s = Math.min(2400 / Math.max(v.width, v.height), 4), vp = g.getViewport({ scale: s }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+    await g.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise; const b = await new Promise(r => c.toBlob(r, 'image/jpeg', .92)); c.width = c.height = 0;
+    if (alive()) pic(box, b, `Seite ${i}`);
+  }
+  if (alive() && pdf.numPages > n) box.insertAdjacentHTML('beforeend', `<p class="dim">Hier siehst du die ersten ${n} von ${pdf.numPages} Seiten.</p>`);
+  task.destroy();
+}
+let urls = [];
+const pic = (box, b, alt) => { const u = URL.createObjectURL(b), i = new Image(); urls.push(u); i.src = u; i.alt = alt; box.append(i); };
+function show(f) {
+  if (!f) return; const m = ++run, alive = () => m === run && view === 'file'; let blob = null, z = 1; for (const u of urls) URL.revokeObjectURL(u); urls = [];
+  const see = /^(jpe?g|png|webp|pdf)$/.test(f.ext);
+  open('file', f.name, `<div class="fb"><button class="se" id="oB">${ico('prev', 20)}Alle Dateien</button><span class="sp"></span>${see ? '<button class="se" id="oM" aria-label="Verkleinern">−</button><button class="se" id="oP" aria-label="Vergrößern">+</button>' : ''}</div>
+   <div class="fv" id="oV" tabindex="0" aria-label="Ansicht"><div id="oW"><p class="dim">Wird geladen</p></div></div><p class="err" id="oE" role="alert" hidden></p>
+   ${f.kind === 'plan' ? '<button class="go" id="oR" disabled>Dienste daraus einlesen</button>' : ''}<button class="se" id="oS" disabled>Teilen oder sichern</button>
+   <form class="q" id="oF"><input id="oN" value="${esc(f.name)}" maxlength="80" aria-label="Name der Datei"><button class="se">Umbenennen</button></form><button class="del" id="oD">Datei löschen</button>`);
+  const err = t => { if (alive()) { $('oE').textContent = t; $('oE').hidden = false; } }, zoom = n => { const v = $('oV'), x = (v.scrollLeft + v.clientWidth / 2) / v.scrollWidth, y = (v.scrollTop + v.clientHeight / 2) / v.scrollHeight; z = Math.max(1, Math.min(5, n)); $('oW').style.width = z * 100 + '%'; v.scrollLeft = x * v.scrollWidth - v.clientWidth / 2; v.scrollTop = y * v.scrollHeight - v.clientHeight / 2; };
+  $('oB').onclick = sheet; if (see) { $('oM').onclick = () => zoom(z / 1.5); $('oP').onclick = () => zoom(z * 1.5); }
+  const file = () => new File([blob], f.name.replace(/[\/\\:]/g, '-') + '.' + f.ext, { type: blob.type });
+  $('oS').onclick = async () => { const x = file(); try { if (navigator.canShare?.({ files: [x] })) return await navigator.share({ files: [x] }); } catch (e) { if (e.name === 'AbortError') return; } const a = document.createElement('a'), u = URL.createObjectURL(blob); a.href = u; a.download = x.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 30000); };
+  if ($('oR')) $('oR').onclick = () => window.planSheet([file()]);
+  $('oF').onsubmit = async e => { e.preventDefault(); const n = $('oN').value.trim(); if (!n || !can()) return; try { await call('/set', { id: f.id, name: n }); f.name = n; if (alive()) $('dT').textContent = n; toast('Umbenannt'); } catch (x) { err(x); } };
+  let sure = false; $('oD').onclick = async () => { if (!can()) return; if (!sure) { sure = true; $('oD').textContent = 'Wirklich löschen? Das geht nicht rückgängig.'; setTimeout(() => { sure = false; if (alive()) $('oD').textContent = 'Datei löschen'; }, 5000); return; } try { await call('/del', { id: f.id }); if (alive()) sheet(); toast('Datei gelöscht'); } catch (x) { err(x); } };
+  (async () => {
+    try { const r = await fetch('api/files/' + f.id, { headers: { 'X-Kalender': '1' } }); if (!r.ok) throw 0; blob = new Blob([await r.arrayBuffer()], { type: MIME[f.ext] || 'application/octet-stream' }); } catch { if (alive()) $('oW').innerHTML = ''; return err('Die Datei lässt sich gerade nicht laden.'); }
+    if (!alive()) return; $('oS').disabled = false; if ($('oR')) $('oR').disabled = false; const w = $('oW'); w.innerHTML = '';
+    if (!see) { w.innerHTML = '<p class="dim">Eine Vorschau gibt es nur für Fotos und PDF. Über „Teilen oder sichern“ kannst du die Datei öffnen.</p>'; return; }
+    try { if (f.ext === 'pdf') await pages(blob, w, alive); else pic(w, blob, f.name); } catch { err('Die Vorschau klappt nicht. Über „Teilen oder sichern“ kannst du die Datei öffnen.'); }
+  })();
+}
+}

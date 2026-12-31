@@ -42,21 +42,23 @@ async function readPlan(files, people, mine, more) {
   if (mine === run) throw MSG.ki;
 }
 $('bPlan').onclick = () => can() && planSheet();
-window.planSheet = () => {
-  let files = [], w = me, k = 'plan'; const N = () => S.conf.names || {}, sel = () => both(w), note = {};
+window.planSheet = pre => {
+  const kept = Array.isArray(pre); let files = kept ? pre : [], w = me, k = 'plan'; const N = () => S.conf.names || {}, sel = () => both(w), note = {};
   open('plan', 'Einlesen', `${seg('lK', [['plan', 'Dienstplan'], ['termine', 'Etwas anderes']], k)}<div id="lW">${seg('lP', PS, w)}</div><div id="lN" class="two"></div>
    <button class="drop" id="lB">${ico('scan', 30)}<span id="lF">Foto oder Datei hinzufügen</span><small id="lS"></small></button><input type="file" id="lI" multiple hidden accept="image/*,application/pdf,.pdf,.xlsx,.xls,.csv,.ods,.docx,.txt">
    <label><span id="lL"></span><textarea id="lT" maxlength="1500"></textarea></label>
+   <label class="ck" id="lC"><input type="checkbox" id="lA" checked>Plan unter Dateien ablegen</label>
    <p class="err" id="lE" role="alert" hidden></p><button class="go" id="lG"></button><p class="dim" id="lH" style="font-size:14px"></p>`);
-  const idle = () => { $('lG').textContent = k === 'plan' ? 'Dienste suchen' : 'Termine suchen'; $('lH').textContent = 'Claude liest es über euer Home Assistant, das kostet jedes Mal ein paar Cent. Dateien werden danach gelöscht.'; };
+  const idle = () => { $('lG').textContent = k === 'plan' ? 'Dienste suchen' : 'Termine suchen'; $('lH').textContent = 'Claude liest es über euer Home Assistant, das kostet jedes Mal ein paar Cent.'; };
   const show = () => {
-    const P = k === 'plan'; $('lE').hidden = true; $('lW').hidden = $('lN').hidden = !P;
+    const P = k === 'plan'; $('lE').hidden = true; $('lW').hidden = $('lN').hidden = !P; $('lC').hidden = !P || kept;
     $('lN').innerHTML = sel().map(p => `<label${w === 'b' ? '' : ' style="grid-column:1/-1"'}>${esc(PN[p])} im Plan<input id="ln_${p}" value="${esc(N()[p])}" placeholder="Nachname wie im Plan" autocomplete="off"></label>`).join('');
     $('lS').textContent = P ? 'Foto, PDF oder Excel, auch mehrere Wochen. Fotografiere gerade und nah.' : 'Foto, PDF, Excel oder Word. Du kannst auch nur etwas schreiben.';
     $('lL').textContent = P ? 'Hinweis dazu (freiwillig)' : 'Was soll eingetragen werden?';
     $('lT').placeholder = P ? 'z. B. Nur die 3. Woche übernehmen' : `z. B. Trainingsplan von ${PN.j}. Trag nur die Gruppe Erwachsene am Dienstag ein.`; $('lT').value = note[k] || ''; idle();
   }; show();
   segOn('lK', v => { note[k] = $('lT').value; k = v; show(); }); segOn('lP', v => { note[k] = $('lT').value; w = v; show(); });
+  if (kept) $('lF').textContent = files[0].name;
   $('lB').onclick = () => $('lI').click();
   $('lI').onchange = () => { files = [...$('lI').files].slice(0, 4); $('lF').textContent = files.length ? files.length === 1 ? files[0].name : files.length + ' Dateien gewählt' : 'Foto oder Datei hinzufügen'; $('lE').hidden = true; };
   $('lG').onclick = async () => {
@@ -68,6 +70,7 @@ window.planSheet = () => {
     try {
       const r = await readPlan(files, P, mine, { art: k, hinweis }); if (mine !== run || !r) return;
       if (T) return reviewEv(r);
+      if (!kept && $('lA').checked && P.some(x => r[x.p]?.dienste?.length)) window.fileKeep(files, P.flatMap(x => r[x.p]?.tage || []));
       if (P.some(x => N()[x.p] !== x.name)) setConf({ names: { ...N(), ...Object.fromEntries(P.map(x => [x.p, x.name])) } });
       const step = i => i < P.length && review(r[P[i].p] || {}, P[i].p, P[i].name, i + 1 < P.length ? () => step(i + 1) : null); step(0);
     } catch (e) { if (mine === run && $('lE')) { idle(); er(typeof e === 'string' ? e : MSG.sonst); b.disabled = false; } }

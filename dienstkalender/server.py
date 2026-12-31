@@ -166,6 +166,76 @@ def internal(d):
     return {'ok': True, 'termine': ids}
 
 
+# ---------- Dateien ----------
+FILE_DIR = os.path.join(DATA, 'dateien')
+FILES = load('dateien.json', {})
+UPLOADS = {}
+MAX_FILE, MAX_ALL = 25 * 1048576, 600 * 1048576
+EXTS = {'jpg', 'jpeg', 'png', 'webp', 'pdf', 'xlsx', 'xls', 'csv', 'ods', 'docx', 'txt'}
+
+
+def fpath(id_, tmp=False):
+    return os.path.join(FILE_DIR, id_ + ('.tmp' if tmp else ''))
+
+
+def clean_files():
+    """Beim Start: abgebrochene Uploads und Dateien ohne Eintrag entfernen."""
+    os.makedirs(FILE_DIR, exist_ok=True)
+    for n in os.listdir(FILE_DIR):
+        if n not in FILES:
+            os.unlink(os.path.join(FILE_DIR, n))
+
+
+def files_post(p, op, query, raw):
+    """Hochladen in drei Schritten (start, part, done), umbenennen, löschen. ValueError bei allem Unerwarteten."""
+    with LOCK:
+        if op == 'part':
+            id_, off = query['id'][0], int(query['off'][0])
+            u = UPLOADS[id_]
+            if u['p'] != p or not raw or not 0 <= off <= u['got'] or off + len(raw) > u['size']:
+                raise ValueError('Stück')
+            with open(fpath(id_, True), 'r+b') as f:
+                f.seek(off)
+                f.truncate()
+                f.write(raw)
+            u['got'], u['t'] = off + len(raw), time.time()
+            return {'n': u['got']}
+        d = json.loads(raw)
+        if op == 'start':
+            for k in [k for k, v in UPLOADS.items() if time.time() - v['t'] > 3600]:
+                del UPLOADS[k]
+                os.unlink(fpath(k, True))
+            size = d['size']
+            if not isinstance(size, int) or not 0 < size <= MAX_FILE or len(UPLOADS) >= 20:
+                raise ValueError('Größe')
+            used = sum(v['size'] for v in FILES.values()) + sum(v['size'] for v in UPLOADS.values())
+            if used + size > MAX_ALL or shutil.disk_usage(DATA).free < size + 500 * 1048576:
+                raise OSError('voll')
+            id_ = secrets.token_hex(12)
+            open(fpath(id_, True), 'wb').close()
+            UPLOADS[id_] = {'p': p, 'size': size, 'got': 0, 't': time.time()}
+            return {'id': id_}
+        id_ = d['id']
+        name = re.sub(r'[\x00-\x1f]', ' ', text(d.get('name'), 80)) or 'Datei'
+        if op == 'done':
+            u = UPLOADS[id_]
+            if u['p'] != p or u['got'] != u['size'] or d['ext'] not in EXTS or d['kind'] not in ('plan', 'sonst'):
+                raise ValueError('unvollständig')
+            os.replace(fpath(id_, True), fpath(id_))
+            del UPLOADS[id_]
+            FILES[id_] = {'name': name, 'ext': d['ext'], 'kind': d['kind'], 'size': u['size'], 'p': p, 't': int(time.time())}
+        elif op == 'set':
+            FILES[id_]['name'] = name
+        elif op == 'del':
+            del FILES[id_]
+        else:
+            raise KeyError(op)
+        save('dateien.json', FILES)
+        if op == 'del':
+            os.unlink(fpath(id_))
+        return {'id': id_}
+
+
 # ---------- Anmeldung ----------
 SESSIONS = load('sessions.json', {})
 FAILS = {}
@@ -227,8 +297,8 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
        "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
 TYPES = {'html': 'text/html; charset=utf-8', 'js': 'text/javascript; charset=utf-8', 'css': 'text/css; charset=utf-8',
          'png': 'image/png', 'woff2': 'font/woff2', 'webmanifest': 'application/manifest+json'}
-PUBLIC = {'icon-180.png', 'icon-512.png', 'figtree.woff2', 'login.css', 'manifest.webmanifest'}
-PRIVATE = {'index.html', 'app.js', 'cal.js', 'plan.js', 'zeit.js', 'host.js', 'style.css', 'sw.js', 'xlsx.js'}
+PUBLIC = {'icon-180.png', 'icon-512.png', 'figtree.woff2', 'login.css', 'manifest.webmanifest', 'pdfjs.js', 'pdfjs-worker.js'}
+PRIVATE = {'index.html', 'app.js', 'cal.js', 'plan.js', 'zeit.js', 'host.js', 'style.css', 'sw.js', 'xlsx.js', 'dateien.js'}
 
 LOGIN = '''<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Dienstkalender</title>
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="#111214">
@@ -339,6 +409,17 @@ class App(Base):
                 if parse_qs(urlsplit(self.path).query).get('rev') == [rev]:
                     return self.reply(200, {'rev': rev})
                 return self.reply(200, {'rev': rev, **{k: STORE[k] for k in ID_OK}})
+        if path == '/api/files':
+            with LOCK:
+                return self.reply(200, {'files': sorted(({'id': k, **v} for k, v in FILES.items()), key=lambda v: -v['t'])})
+        if path.startswith('/api/files/') and path[11:] in FILES:
+            # Immer als Download: hochgeladene Inhalte laufen nie als Seite des Kalenders
+            try:
+                with open(fpath(path[11:]), 'rb') as f:
+                    data = f.read()
+            except OSError:
+                return self.reply(404, {'fehler': 'nicht gefunden'})
+            return self.reply(200, data, 'application/octet-stream', [('Content-Disposition', 'attachment')])
         if path == '/api/export':
             with LOCK:
                 out = json.dumps({'app': 'dienstkalender', **{k: STORE[k] for k in ID_OK}}, ensure_ascii=False, indent=1)
@@ -385,6 +466,13 @@ class App(Base):
                 SESSIONS.pop(digest(self.token()), None)
                 save('sessions.json', SESSIONS)
             return self.reply(200, {}, extra=[self.cookie('', 0)])
+        if path.startswith('/api/files/'):
+            try:
+                return self.reply(200, files_post(who(self.token()), path[11:], parse_qs(urlsplit(self.path).query), raw))
+            except (ValueError, KeyError, TypeError, AttributeError):
+                return self.reply(400, {'fehler': 'ungültig'})
+            except OSError:
+                return self.reply(507, {'fehler': 'Speicher voll'})
         try:
             d = json.loads(raw)
             if path == '/api/put':
@@ -424,6 +512,7 @@ class Status(Base):
 
 if __name__ == '__main__':
     os.makedirs(DATA, exist_ok=True)
+    clean_files()
     if setup_problem():
         print('Einrichtung:', setup_problem(), flush=True)
     shutil.rmtree(os.path.join(DATA, 'tailscale'), ignore_errors=True)  # Reste aus Version 1.0 und 1.1

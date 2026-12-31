@@ -126,4 +126,5 @@ function tips(me) {
 }
 
 const I = { clock: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/>', prev: '<path d="M15 5l-7 7 7 7"/>', next: '<path d="M9 5l7 7-7 7"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', gear: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.600"/><circle cx="8" cy="17" r="2.600"/>', share: '<path d="M12 15V4M8 7.500L12 3.500l4 4M6 11H5v9h14v-9h-1"/>', scan: '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 9h8M8 12h8M8 15h5"/>', pen: '<path d="M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19z"/>', tip: '<path d="M9 18h6M10 21h4M8.500 15a6 6 0 117 0c-.700.600-1 1.200-1 2h-5c0-.800-.300-1.400-1-2z"/>', plus: '<path d="M12 5v14M5 12h14"/>', del: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>' };
+I.file = '<path d="M4 20a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h5l2.500 3H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2z"/>';
 const ico = (n, s = 22) => `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.100" stroke-linecap="round" stroke-linejoin="round">${I[n]}</svg>`;

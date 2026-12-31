@@ -20,3 +20,5 @@ Unter „Dienstzeiten“ steht je Person der Monat mit geplanter und tatsächlic
 `dienstkalender.lesen` gibt Dienste und Termine eines Zeitraums zurück, `dienstkalender.eintragen` ändert sie. Beide sind Administratoren vorbehalten.
 
 Für Dienste am Nürburgring lassen sich in den Einstellungen für Person 1 Stundenlohn, Zulage für Sonn- und Feiertage, Nachtzulage und der Gültigkeitszeitraum hinterlegen (ring_...). Ohne diese Angaben zählen nur die Stunden.
+
+Unter „Dateien“ liegen Dienstpläne und andere Dateien für beide, bis 25 MB je Datei und 600 MB insgesamt. Sie sind in den Backups von Home Assistant enthalten. PDF-Anzeige: PDF.js (Apache-Lizenz 2.0).

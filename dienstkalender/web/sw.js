@@ -1,5 +1,5 @@
 /* Erst Netz, bei fehlendem oder zähem Empfang der letzte gespeicherte Stand */
-const C = 'dk2', BASE = new URL(self.registration.scope).pathname, FILES = ['', 'me.js', 'host.js', 'cal.js', 'app.js', 'plan.js', 'zeit.js', 'style.css', 'figtree.woff2', 'icon-180.png'].map(f => BASE + f);
+const C = 'dk2', BASE = new URL(self.registration.scope).pathname, FILES = ['', 'me.js', 'host.js', 'cal.js', 'app.js', 'plan.js', 'zeit.js', 'dateien.js', 'style.css', 'figtree.woff2', 'icon-180.png'].map(f => BASE + f);
 const put = async (k, r) => { if (r.ok && (r.headers.get('X-Kalender') || /\.(png|woff2)$/.test(k))) await (await caches.open(C)).put(k, r.clone()); return r; };
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(Promise.all(FILES.map(k => fetch(k).then(r => put(k, r)).catch(() => { })))); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
