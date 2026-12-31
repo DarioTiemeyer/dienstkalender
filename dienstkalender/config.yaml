@@ -1,5 +1,5 @@
 name: Dienstkalender
-version: "2.0.0"
+version: "2.1.0"
 slug: dienstkalender
 description: Gemeinsamer Schichtkalender mit eigener Anmeldung, erreichbar über Home Assistant
 url: https://github.com/DarioTiemeyer/dienstkalender

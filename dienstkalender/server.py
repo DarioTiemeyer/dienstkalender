@@ -152,7 +152,7 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
 TYPES = {'html': 'text/html; charset=utf-8', 'js': 'text/javascript; charset=utf-8', 'css': 'text/css; charset=utf-8',
          'png': 'image/png', 'woff2': 'font/woff2', 'webmanifest': 'application/manifest+json'}
 PUBLIC = {'icon-180.png', 'icon-512.png', 'figtree.woff2', 'login.css', 'manifest.webmanifest'}
-PRIVATE = {'index.html', 'app.js', 'cal.js', 'plan.js', 'host.js', 'style.css', 'sw.js'}
+PRIVATE = {'index.html', 'app.js', 'cal.js', 'plan.js', 'host.js', 'style.css', 'sw.js', 'xlsx.js'}
 
 LOGIN = '''<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Dienstkalender</title>
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="#111214">
