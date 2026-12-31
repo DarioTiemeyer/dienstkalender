@@ -178,12 +178,26 @@ def fpath(id_, tmp=False):
     return os.path.join(FILE_DIR, id_ + ('.tmp' if tmp else ''))
 
 
+def fhash(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for part in iter(lambda: f.read(1 << 20), b''):
+            h.update(part)
+    return h.hexdigest()
+
+
 def clean_files():
     """Beim Start: abgebrochene Uploads und Dateien ohne Eintrag entfernen."""
     os.makedirs(FILE_DIR, exist_ok=True)
     for n in os.listdir(FILE_DIR):
         if n not in FILES:
             os.unlink(os.path.join(FILE_DIR, n))
+    # Prüfsummen für Dateien aus Versionen vor 2.6.3
+    old = [k for k, v in FILES.items() if 'h' not in v and os.path.exists(fpath(k))]
+    for k in old:
+        FILES[k]['h'] = fhash(fpath(k))
+    if old:
+        save('dateien.json', FILES)
     # Namen aus Version 2.6.0 auf „KW 1, ab 04.01.-10.01.2027“ umstellen
     for v in FILES.values():
         m = re.fullmatch(r'Dienstplan (\d+)\.(\d+)\. bis (\d+)\.(\d+)\.(\d{4})(, Teil \d+)?', v['name'])
@@ -230,9 +244,14 @@ def files_post(p, op, query, raw):
             u = UPLOADS[id_]
             if u['p'] != p or u['got'] != u['size'] or d['ext'] not in EXTS or d['kind'] not in ('plan', 'sonst'):
                 raise ValueError('unvollständig')
-            os.replace(fpath(id_, True), fpath(id_))
             del UPLOADS[id_]
-            FILES[id_] = {'name': name, 'ext': d['ext'], 'kind': d['kind'], 'size': u['size'], 'p': p, 't': int(time.time())}
+            h = fhash(fpath(id_, True))
+            same = next((k for k, v in FILES.items() if v.get('h') == h), None)
+            if same:  # exakt dieselbe Datei liegt schon in der Ablage
+                os.unlink(fpath(id_, True))
+                return {'id': same, 'dup': FILES[same]['name']}
+            os.replace(fpath(id_, True), fpath(id_))
+            FILES[id_] = {'name': name, 'ext': d['ext'], 'kind': d['kind'], 'size': u['size'], 'p': p, 't': int(time.time()), 'h': h}
         elif op == 'set':
             FILES[id_]['name'] = name
         elif op == 'del':

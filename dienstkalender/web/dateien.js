@@ -51,7 +51,10 @@ window.fileKeep = async (files, days, id) => {
   const seq = days.filter(isD), D = [...seq].sort(), W = [...new Set(seq.map(mon))]; if (id && !D.length) return;
   try {
     if (id) return await call('/set', { id, name: planName(D) });
-    for (const [i, f] of files.entries()) await save(f, 'plan', !D.length ? '' : files.length === 1 ? planName(D) : W.length === files.length ? planName([W[i]]) : `${planName(D)}, Teil ${i + 1}`);
+    for (const [i, f] of files.entries()) {
+      const n = !D.length ? '' : files.length === 1 ? planName(D) : W.length === files.length ? planName([W[i]]) : `${planName(D)}, Teil ${i + 1}`, r = await save(f, 'plan', n);
+      if (r.dup && n && r.dup !== n) await call('/set', { id: r.id, name: n });
+    }
   } catch (e) { toast('Der Plan wurde nicht abgelegt. ' + e); }
 };
 
@@ -67,14 +70,20 @@ function sheet() {
   /* Dienstpläne: erst die Woche wählen; steht sie im Dateinamen, ist sie schon eingestellt */
   const weeks = F => {
     const M = mon(today()), O = weekList(), pick = (f, i) => { const m = /kw[\s_-]*(\d{1,2})(?!\d)/i.exec(f.name || ''); return m && O.filter(d => week(d) === +m[1]).sort((a, b) => Math.abs(diff(M, a)) - Math.abs(diff(M, b)))[0] || plus(M, i * 7); };
-    $('fW').innerHTML = F.map((f, i) => `<label>${F.length > 1 ? esc(f.name) : 'Welche Woche zeigt der Plan?'}<select id="fw${i}">${O.map(d => `<option value="${d}"${d === pick(f, i) ? ' selected' : ''}>${planName([d])}</option>`).join('')}</select></label>`).join('') + '<button class="go" id="fG">Ablegen</button><button class="se" id="fX">Abbrechen</button>';
+    $('fW').innerHTML = F.map((f, i) => `<label>${F.length > 1 ? esc(f.name) : 'Welche Woche zeigt der Plan?'}<select id="fw${i}">${O.map(d => `<option value="${d}"${d === pick(f, i) ? ' selected' : ''}>${planName([d])}</option>`).join('')}</select></label>`).join('') + '<label class="ck" id="fO" hidden><input type="checkbox" id="fOc"><span id="fOt"></span></label><button class="go" id="fG">Ablegen</button><button class="se" id="fX">Abbrechen</button>';
     $('fW').hidden = false; $('fB').hidden = true;
+    /* Gibt es die Woche schon: ersetzen anbieten, sonst bleibt der alte Plan als älterer Stand */
+    const names = () => F.map((f, i) => planName([$('fw' + i).value])), old = () => L.filter(x => x.kind === 'plan' && names().includes(x.name));
+    const look = () => { const O = old(); $('fO').hidden = !O.length; $('fOc').checked = false; $('fOt').textContent = `${[...new Set(O.map(x => x.name.split(',')[0]))].join(' und ')} liegt schon in der Ablage. Den alten Plan ersetzen`; };
+    look(); $('fW').onchange = e => { if (e.target.tagName === 'SELECT') look(); };
     const off = () => { $('fW').hidden = true; $('fB').hidden = false; };
-    $('fX').onclick = off; $('fG').onclick = () => { const N = F.map((f, i) => planName([$('fw' + i).value])); off(); put(F, N); };
+    $('fX').onclick = off; $('fG').onclick = () => { const N = names(), O = $('fOc').checked ? old() : []; off(); put(F, N, O); };
   };
-  const put = async (F, N) => {
-    const k = kind, b = $('fB'); b.disabled = true;
-    try { for (const [i, f] of F.entries()) await save(f, k, N[i] || '', p => { if ($('fT')) $('fT').textContent = `${F.length > 1 ? `Datei ${i + 1} von ${F.length}, ` : ''}${Math.round(p * 100)} %`; }); toast(F.length > 1 ? `${F.length} Dateien abgelegt` : 'Datei abgelegt'); }
+  const put = async (F, N, O = []) => {
+    const k = kind, b = $('fB'), dup = [], keep = new Set(); b.disabled = true;
+    try { for (const [i, f] of F.entries()) { const r = await save(f, k, N[i] || '', p => { if ($('fT')) $('fT').textContent = `${F.length > 1 ? `Datei ${i + 1} von ${F.length}, ` : ''}${Math.round(p * 100)} %`; }); keep.add(r.id); if (r.dup) dup.push(r.dup); }
+      for (const x of O) if (!keep.has(x.id)) await call('/del', { id: x.id });
+      const n = F.length - dup.length; toast([n ? n > 1 ? `${n} Dateien abgelegt` : 'Datei abgelegt' : '', dup.length ? `Schon in der Ablage: ${[...new Set(dup)].join('; ')}` : ''].filter(Boolean).join('. ')); }
     catch (e) { err(typeof e === 'string' ? e : NET); }
     if (view === 'files' && $('fT')) { b.disabled = false; lab(); load(); }
   };
@@ -84,7 +93,9 @@ function sheet() {
 async function load() { const m = run; try { L = (await call('')).files; if (m === run && view === 'files') list(); } catch (e) { if (m === run && view === 'files') $('fL').innerHTML = `<p class="err">${esc(e)}</p>`; } }
 function list() {
   if (!$('fL')) return; const A = L.filter(f => f.kind === kind);
-  $('fL').innerHTML = A.map(f => `<button class="it" data-f="${esc(f.id)}"><span class="ft">${esc(f.ext === 'jpeg' ? 'jpg' : f.ext)}</span><span>${esc(f.name)}<small>${day(f.t)}, ${esc(PN[f.p])}, ${size(f.size)}</small></span>${ico('next', 18)}</button>`).join('') || `<p class="dim">${kind === 'plan' ? 'Noch kein Dienstplan abgelegt.' : 'Noch keine Datei abgelegt.'}</p>`;
+  /* Mehrere Fotos desselben Plans, kurz nacheinander abgelegt, gehören zusammen */
+  const top = {}, old = f => f.kind === 'plan' && (top[f.name] ??= f.t) - f.t > 600;
+  $('fL').innerHTML = A.map(f => `<button class="it" data-f="${esc(f.id)}"><span class="ft">${esc(f.ext === 'jpeg' ? 'jpg' : f.ext)}</span><span>${esc(f.name)}<small>${day(f.t)}, ${esc(PN[f.p])}, ${size(f.size)}${old(f) ? '<br>Älterer Stand' : ''}</small></span>${ico('next', 18)}</button>`).join('') || `<p class="dim">${kind === 'plan' ? 'Noch kein Dienstplan abgelegt.' : 'Noch keine Datei abgelegt.'}</p>`;
 }
 
 /* ---- Ansehen ---- */
