@@ -55,7 +55,7 @@ function draw() {
   $('grid').innerHTML = h; fit();
   const n = ready ? tips(me).filter(t => !t.plan && !hidden.has(t.id)).length : 0;
   $('bTips').innerHTML = ico('tip', 20) + '<span>Tipps</span>' + (n ? `<span class="n">${n}</span>` : '');
-  if (view === 'day' && $('dlg').open) dayParts(); if (view === 'tips' && $('dlg').open) window.tipList?.();
+  if (view === 'day' && $('dlg').open) dayParts(); if (view === 'tips' && $('dlg').open) window.tipList?.(); if (view === 'zeit' && $('dlg').open) window.zeitList?.();
 }
 /* Alles auf eine Seite: was nicht passt, wird vom letzten Termin an zum farbigen Punkt */
 function fit() {
@@ -73,7 +73,7 @@ function fit() {
 let gh = 0; const gro = new ResizeObserver(() => { const k = $('grid').clientHeight + 'x' + $('grid').clientWidth; if (k !== gh) { gh = k; draw(); } }); gro.observe($('grid')); document.fonts?.ready.then(() => draw());
 const go = n => { ym = shiftM(ym, n); draw(); const g = $('grid'); g.scrollTop = 0; g.classList.remove('up', 'dn'); void g.offsetWidth; g.classList.add(n > 0 ? 'up' : 'dn'); };
 for (const [i, n] of [['prev', 'prev'], ['next', 'next'], ['gear', 'gear'], ['dX', 'x']]) $(i).innerHTML = ico(n, 24);
-$('bPlan').innerHTML = ico('scan', 20) + '<span>Einlesen</span>'; $('bStamp').innerHTML = ico('pen', 20) + '<span>Eintragen</span>';
+$('bPlan').innerHTML = ico('scan', 20) + '<span>Einlesen</span>';
 $('prev').onclick = () => go(-1); $('next').onclick = () => go(1); $('now').onclick = () => { ym = today().slice(0, 7); draw(); document.querySelector('.now')?.scrollIntoView({ block: 'center' }); };
 /* Nach oben wischen = nächster Monat, nach unten = voriger; das Raster folgt dem Finger */
 let tx = 0, ty = 0, swiped = false, pull = 0, top0 = false, end0 = false, t0 = 0, raf = 0, flip = 0;
@@ -108,7 +108,9 @@ function daySheet(d) {
   open('day', long(d), `<div id="yL"></div>
     ${seg('yP', PS, who)}
     <div><h3 style="margin-bottom:8px">Dienst</h3><div class="chips" id="yT"></div></div>
-    <div><h3 style="margin-bottom:8px">Termin</h3><form class="q" id="yF"><input id="yQ" aria-label="Termin" placeholder="z. B. Friseur 16:30" autocomplete="off" enterkeyhint="done"><button class="go">Eintragen</button></form><div class="chips" id="yH" style="margin-top:8px"></div></div>`);
+    <div><h3 style="margin-bottom:8px">Termin</h3><form class="q" id="yF"><input id="yQ" aria-label="Termin" placeholder="z. B. Friseur 16:30" autocomplete="off" enterkeyhint="done"><button class="go">Eintragen</button></form><div class="chips" id="yH" style="margin-top:8px"></div></div>
+    <button class="se" id="yM">Dienst an mehreren Tagen eintragen</button>`);
+  $('yM').onclick = stampStart;
   dayParts();
   segOn('yP', v => { who = v; dayParts(); });
   $('yT').onclick = e => { const b = e.target.closest('[data-t]'); if (b && can()) putType(sel, who, b.dataset.t); };
@@ -158,7 +160,7 @@ function evSheet(id, neu) {
 }
 
 /* ---- Mehrere Tage nacheinander eintragen ---- */
-$('bStamp').onclick = () => { if (!can()) return; stamp = types()[0].id; if (who === 'b') who = me; $('dock').hidden = true; $('stamp').hidden = false; stampBar(); };
+function stampStart() { if (!can()) return; close(); stamp = types()[0].id; if (who === 'b') who = me; $('dock').hidden = true; $('stamp').hidden = false; stampBar(); }
 function stampBar() {
   const y = $('sT')?.scrollLeft || 0;
   $('stamp').innerHTML = `<div class="row"><div style="flex:1">${seg('sP', PS, who)}</div><button class="se" id="sX" style="min-height:46px">Fertig</button></div><div class="chips one" id="sT">${typeChips(t => t.id === stamp)}<button type="button" data-t="" aria-pressed="${stamp === ''}">Leeren</button></div><p class="dim" style="font-size:14px">Dienst wählen, dann die Tage antippen. Nochmal tippen entfernt ihn.</p>`;
@@ -198,10 +200,11 @@ async function boot() {
   const user = claude.use('user').then(async u => { const own = await u?.isOwner?.().catch(() => true) ?? true; me = who = ls.get('me') || (own ? 'd' : 'j'); });
   db = await claude.use('db'); await Promise.race([user, new Promise(r => setTimeout(r, 4000))]);
   if (!db) { clearTimeout(slow); return bad('Melde dich bei Claude an, um den Kalender zu öffnen.'); }
-  const need = new Set(['months', 'events', 'conf']), got = (k, q) => { if (!q.metadata.fromCache) need.delete(k); if (!need.size && !ready) { ready = true; clearTimeout(slow); $('note').hidden = true; } draw(); };
+  const need = new Set(['months', 'events', 'conf', 'ist']), got = (k, q) => { if (!q.metadata.fromCache) need.delete(k); if (!need.size && !ready) { ready = true; clearTimeout(slow); $('note').hidden = true; } draw(); };
   const no = () => bad('Der Kalender lässt sich gerade nicht laden.');
   const merge = (q, pre, old) => { const o = {}; for (const x of q.docs) o[x.id] = { ...x.data(), id: x.id }; for (const p of [...Object.keys(busy)]) if (p.startsWith(pre)) { const id = p.slice(pre.length); if (old[id]) o[id] = old[id]; else delete o[id]; } return o; };
   db.collection('months').limit(1000).onSnapshot(q => { S.mon = merge(q, 'months/', S.mon); for (const k in S.mon) S.mon[k] = { d: S.mon[k].d || {} }; got('months', q); }, no);
+  db.collection('ist').limit(1000).onSnapshot(q => { S.ist = merge(q, 'ist/', S.ist); for (const k in S.ist) S.ist[k] = { d: S.ist[k].d || {} }; got('ist', q); }, no);
   db.collection('events').limit(1000).onSnapshot(q => { S.ev = merge(q, 'events/', S.ev); got('events', q); }, no);
   db.doc('conf/main').onSnapshot(q => { if (q.exists && !busy['conf/main']) S.conf = { ...q.data() }; got('conf', q); }, no);
 }

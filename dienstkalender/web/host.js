@@ -1,6 +1,6 @@
 /* Verbindung zum eigenen Server. Stellt dieselbe Schnittstelle bereit, die der Kalender schon kennt. */
 {
-const D = { months: {}, events: {}, conf: {} }, subs = [];
+const D = { months: {}, events: {}, conf: {}, ist: {} }, subs = [];
 let rev = '', live = false, epoch = 0, busyPoll = false, bad = 0;
 const keep = () => { try { localStorage.setItem('dk_state', JSON.stringify(D)); } catch { } };
 try { const o = JSON.parse(localStorage.getItem('dk_state') || 'null'); if (o) for (const k in D) D[k] = o[k] || {}; } catch { }
@@ -22,7 +22,7 @@ async function poll() {
   try {
     const r = await api('api/state?rev=' + encodeURIComponent(rev)); bad = 0; offline(false);
     /* Kam währenddessen ein eigener Eintrag dazu, ist diese Antwort veraltet */
-    if (e === epoch) { if (r.months) { for (const k in D) D[k] = r[k]; rev = r.rev; keep(); } if (r.months || !live) { live = true; emit(); } }
+    if (e === epoch) { if (r.months) { for (const k in D) D[k] = r[k] || {}; rev = r.rev; keep(); } if (r.months || !live) { live = true; emit(); } }
   } catch { if (++bad > 1 || !live) offline(true); }
   busyPoll = false;
 }

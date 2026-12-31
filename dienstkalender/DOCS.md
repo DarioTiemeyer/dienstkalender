@@ -11,6 +11,10 @@ Der Kalender hat eine eigene Anmeldung. Sie gibt keinen Zugriff auf Home Assista
 
 Dienstpläne und andere Dateien (Foto, PDF, Excel, Word) liest die KI, die in Home Assistant als AI Task eingerichtet ist (bevorzugt Anthropic). Dazu lässt sich eine eigene Anweisung schreiben. Die Dateien werden nur für die Dauer des Auftrags zwischengespeichert. Je nach Anbieter entstehen geringe Kosten.
 
+## Dienstzeiten
+
+Unter „Dienstzeiten“ steht je Person der Monat mit geplanter und tatsächlicher Zeit, DuZ je Dienst und der Monatssumme (voraussichtlich und tatsächlich). Grundlage ist die Erschwerniszulagenverordnung NRW, verbindlich ist die Abrechnung des LBV.
+
 ## Aktionen
 
 `dienstkalender.lesen` gibt Dienste und Termine eines Zeitraums zurück, `dienstkalender.eintragen` ändert sie. Beide sind Administratoren vorbehalten.
