@@ -1,4 +1,4 @@
-@font-face{font-family:Figtree;src:url(/figtree.woff2) format("woff2");font-weight:300 900}
+@font-face{font-family:Figtree;src:url(figtree.woff2) format("woff2");font-weight:300 900}
 :root{--bg:#111214;--card:#1b1d20;--up:#272a2f;--line:#2f3238;--ink:#f4f5f6;--dim:#a3a8b1;--acc:#ffd84d;--d:#5cb3ff;--j:#ff94b8;--b:#b9a2ff}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}

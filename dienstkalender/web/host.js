@@ -20,7 +20,7 @@ const api = async (path, o = {}) => {
 async function poll() {
   if (busyPoll) return; busyPoll = true; const e = epoch;
   try {
-    const r = await api('/api/state?rev=' + encodeURIComponent(rev)); bad = 0; offline(false);
+    const r = await api('api/state?rev=' + encodeURIComponent(rev)); bad = 0; offline(false);
     /* Kam währenddessen ein eigener Eintrag dazu, ist diese Antwort veraltet */
     if (e === epoch) { if (r.months) { for (const k in D) D[k] = r[k]; rev = r.rev; keep(); } if (r.months || !live) { live = true; emit(); } }
   } catch { if (++bad > 1 || !live) offline(true); }
@@ -29,7 +29,7 @@ async function poll() {
 async function store(c, id, value) {
   epoch++;
   try {
-    await api('/api/put', { method: 'POST', body: JSON.stringify({ col: c, id, value }) });
+    await api('api/put', { method: 'POST', body: JSON.stringify({ col: c, id, value }) });
     if (value === null) delete D[c][id]; else D[c][id] = value; keep();
   } catch (err) { setTimeout(emit, 60); throw err; }  /* Anzeige zurück auf den gespeicherten Stand */
   finally { epoch++; setTimeout(poll, 100); }
@@ -38,11 +38,11 @@ const doc = path => { const [c, id] = path.split('/'); return { set: v => store(
 const collection = c => ({ limit() { return this; }, onSnapshot: f => { subs.push({ c, f }); f(colSnap(c)); } });
 window.claude = { use: async n => n === 'db' ? { doc, collection } : n === 'user' ? { isOwner: async () => DK.me === 'd' } : null };
 window.host = {
-  logout: async () => { await api('/api/logout', { method: 'POST' }); try { localStorage.clear(); for (const k of await caches.keys()) await caches.delete(k); } catch { } location.replace('/'); },
-  load: async text => { const r = await api('/api/import', { method: 'POST', body: text }); rev = ''; await poll(); return r.n; }
+  logout: async () => { await api('api/logout', { method: 'POST' }); /* Die Adresse gehört auch Home Assistant: nur Eigenes löschen */ try { for (const k of Object.keys(localStorage)) if (k.startsWith('dk_')) localStorage.removeItem(k); await caches.delete('dk2'); } catch { } location.replace('./'); },
+  load: async text => { const r = await api('api/import', { method: 'POST', body: text }); rev = ''; await poll(); return r.n; }
 };
 setInterval(() => { if (!document.hidden) poll(); }, 5000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 addEventListener('online', poll); addEventListener('DOMContentLoaded', poll);
-navigator.serviceWorker?.register('/sw.js').catch(() => { });
+navigator.serviceWorker?.register('sw.js').catch(() => { });
 }

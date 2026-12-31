@@ -1,10 +1,11 @@
-"""Dienstkalender: kleiner Server mit Anmeldung, Speicher und eigener Tailscale-Freigabe.
+"""Dienstkalender: kleiner Server mit Anmeldung und Speicher.
 
-Zwei getrennte Anschlüsse:
-  127.0.0.1:8080  Kalender. Nur der Tailscale-Funnel dieser App reicht Anfragen dorthin weiter.
-  0.0.0.0:8099    Statusseite für Home Assistant (Ingress). Nimmt nur Anfragen von Home Assistant an.
+Zwei getrennte Anschlüsse, beide nur im internen Netz von Home Assistant:
+  8080  Kalender. Nimmt nur Anfragen von Home Assistant selbst an; die Erweiterung
+        custom_components/dienstkalender reicht sie von /dienstkalender/ weiter.
+  8099  Statusseite für Home Assistant (Ingress).
 """
-import hashlib, hmac, html, json, os, re, secrets, subprocess, threading, time
+import hashlib, hmac, html, json, os, re, secrets, shutil, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -13,10 +14,11 @@ WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'web')
 PORT = int(os.environ.get('DK_PORT', 8080))
 STATUS_PORT = int(os.environ.get('DK_STATUS_PORT', 8099))
 INGRESS = os.environ.get('DK_INGRESS', '172.30.32.2')
+PROXY = os.environ.get('DK_PROXY', '172.30.32.1')
+SEEN = {'t': 0}
 MIN_PW = 12
 SESSION_DAYS = 180
 MAX_BODY = 2_000_000
-SOCK = '/tmp/tailscaled.sock'
 
 
 def load(name, default):
@@ -127,7 +129,7 @@ def blocked(ip):
         ALL_FAILS[:] = [t for t in ALL_FAILS if now - t < 3600]
         for k in [k for k, v in FAILS.items() if now - v[-1] > 900]:
             del FAILS[k]
-        return len(FAILS.get(ip, [])) >= 5 or len(ALL_FAILS) >= 60
+        return len(FAILS.get(ip, [])) >= 10 or len(ALL_FAILS) >= 60
 
 
 def check_pw(ip, pw):
@@ -144,75 +146,6 @@ def check_pw(ip, pw):
     return hit
 
 
-# ---------- Tailscale ----------
-TS = {'state': 'startet', 'login': '', 'host': '', 'funnel': False, 'hint': ''}
-
-
-def ts(*args, timeout=30):
-    return subprocess.run(['tailscale', '--socket=' + SOCK, *args], capture_output=True, text=True, timeout=timeout)
-
-
-def tailscale_loop():
-    try:
-        os.makedirs(os.path.join(DATA, 'tailscale'), mode=0o700, exist_ok=True)
-        daemon = None
-        up = None
-        while True:
-            if daemon is None or daemon.poll() is not None:
-                daemon = subprocess.Popen(
-                    ['tailscaled', '--tun=userspace-networking', '--statedir=' + os.path.join(DATA, 'tailscale'),
-                     '--socket=' + SOCK, '--no-logs-no-support'],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                up = None
-                time.sleep(3)
-            if up is None:
-                up = subprocess.Popen(['tailscale', '--socket=' + SOCK, 'up', '--hostname=dienstkalender', '--accept-dns=false'],
-                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                time.sleep(3)
-            try:
-                st = json.loads(ts('status', '--json').stdout or '{}')
-                state = st.get('BackendState', '')
-                login = st.get('AuthURL', '')
-                if login and login != TS['login']:
-                    print('Mit Tailscale verbinden:', login, flush=True)
-                TS.update(state=state, login=login, host=((st.get('Self') or {}).get('DNSName') or '').rstrip('.'))
-                if state == 'Running':
-                    open_funnel()
-                elif up.poll() is not None:
-                    up = None
-            except (subprocess.TimeoutExpired, ValueError, OSError) as e:
-                TS['hint'] = str(e)[:300]
-            time.sleep(30 if TS['funnel'] else 6)
-    except FileNotFoundError:
-        TS.update(state='fehlt', hint='Tailscale ist in dieser Umgebung nicht installiert.')
-
-
-def open_funnel():
-    if setup_problem():
-        if TS['funnel']:
-            ts('funnel', 'reset')
-        TS.update(funnel=False, hint='')
-        return
-    cur = ts('funnel', 'status', '--json').stdout
-    try:
-        on = any((json.loads(cur or '{}').get('AllowFunnel') or {}).values())
-    except ValueError:
-        on = False
-    if not on:
-        try:
-            r = ts('funnel', '--bg', '--yes', str(PORT), timeout=8)
-            out, on = r.stdout + r.stderr, r.returncode == 0
-        except subprocess.TimeoutExpired as e:
-            # Ohne Freigabe wartet der Befehl und nennt vorher die Adresse zum Einschalten
-            out = ''.join(x.decode() if isinstance(x, bytes) else (x or '') for x in (e.stdout, e.stderr))
-        TS['hint'] = '' if on else out.strip()[:600]
-        if on:
-            print('Kalender erreichbar unter https://' + TS['host'], flush=True)
-    else:
-        TS['hint'] = ''
-    TS['funnel'] = on
-
-
 # ---------- Seiten ----------
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
@@ -223,8 +156,8 @@ PRIVATE = {'index.html', 'app.js', 'cal.js', 'plan.js', 'host.js', 'style.css', 
 
 LOGIN = '''<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Dienstkalender</title>
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="#111214">
-<meta name="apple-mobile-web-app-title" content="Dienstkalender"><link rel="apple-touch-icon" href="/icon-180.png"><link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/login.css"></head>
-<body><main><img src="/icon-180.png" alt="" width="96" height="96"><h1>Dienstkalender</h1><form method="post" action="/login"><label for="pw">Dein Passwort</label>
+<meta name="apple-mobile-web-app-title" content="Dienstkalender"><link rel="apple-touch-icon" href="icon-180.png"><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="login.css"></head>
+<body><main><img src="icon-180.png" alt="" width="96" height="96"><h1>Dienstkalender</h1><form method="post" action="login"><label for="pw">Dein Passwort</label>
 <input id="pw" name="pw" type="password" autocomplete="current-password" required %s><button>Anmelden</button>%s</form><p>Du bleibst auf diesem Gerät angemeldet.</p></main></body></html>'''
 
 
@@ -259,6 +192,18 @@ class App(Base):
     def ip(self):
         return (self.headers.get('X-Forwarded-For') or self.client_address[0]).split(',')[-1].strip()
 
+    def allowed(self):
+        if self.client_address[0] == PROXY:
+            SEEN['t'] = time.time()
+            return True
+        self.reply(403, {'fehler': 'nur über Home Assistant'})
+        self.close_connection = True
+        return False
+
+    def prefix(self):
+        p = self.headers.get('X-Forwarded-Prefix') or ''
+        return p if re.fullmatch(r'(/[A-Za-z0-9_-]+)*', p) else ''
+
     def token(self):
         m = re.search(r'(?:^|;\s*)dk=([A-Za-z0-9_-]+)', self.headers.get('Cookie') or '')
         return m.group(1) if m else ''
@@ -274,7 +219,7 @@ class App(Base):
         return self.rfile.read(n)
 
     def cookie(self, token, age):
-        return ('Set-Cookie', f'dk={token}; Path=/; Max-Age={age}; HttpOnly; Secure; SameSite=Lax')
+        return ('Set-Cookie', f'dk={token}; Path={self.prefix()}/; Max-Age={age}; HttpOnly; Secure; SameSite=Lax')
 
     def login_page(self, code=200, err=''):
         note = f'<p class="err" role="alert">{html.escape(err)}</p>' if err else ''
@@ -284,7 +229,11 @@ class App(Base):
         self.do_GET()
 
     def do_GET(self):
+        if not self.allowed():
+            return
         path = urlsplit(self.path).path
+        if path == '/health':
+            return self.reply(200, {'ok': True})
         name = 'index.html' if path == '/' else path[1:]
         p = who(self.token())
         if name in PUBLIC or (name in PRIVATE and p):
@@ -316,6 +265,8 @@ class App(Base):
         self.reply(404, {'fehler': 'nicht gefunden'})
 
     def do_POST(self):
+        if not self.allowed():
+            return
         path = urlsplit(self.path).path
         raw = self.body()
         if raw is None:
@@ -334,7 +285,7 @@ class App(Base):
             if not p:
                 time.sleep(0.6)
                 return self.login_page(401, 'Das Passwort stimmt nicht.')
-            return self.reply(303, b'', extra=[('Location', '/'), self.cookie(new_session(p), SESSION_DAYS * 86400)])
+            return self.reply(303, b'', extra=[('Location', './'), self.cookie(new_session(p), SESSION_DAYS * 86400)])
         # Der eigene Kopf verhindert, dass fremde Seiten im Namen eines Angemeldeten schreiben
         if self.headers.get('X-Kalender') != '1':
             return self.reply(403, {'fehler': 'nicht erlaubt'})
@@ -371,24 +322,11 @@ class Status(Base):
             return self.reply(200, {'ok': True})
         if self.client_address[0] != INGRESS:
             return self.reply(403, {'fehler': 'nur über Home Assistant'})
-        e = html.escape
         prob = setup_problem()
-        rows = [('Passwörter', not prob, prob or 'Beide sind festgelegt.')]
-        run = TS['state'] == 'Running'
-        if run:
-            t = 'Verbunden.'
-        elif TS['login'].startswith('https://'):
-            t = f'<a class="b" href="{e(TS["login"])}" target="_blank" rel="noopener">Mit Tailscale verbinden</a>'
-        else:
-            t = 'Startet gerade. Die Seite aktualisiert sich von selbst.' if TS['state'] != 'fehlt' else e(TS['hint'])
-        rows.append(('Tailscale', run, t))
-        if TS['funnel']:
-            f = f'Offen. Eure Adresse:<br><a href="https://{e(TS["host"])}" target="_blank" rel="noopener">https://{e(TS["host"])}</a>'
-        else:
-            u = re.search(r'https://\S+', TS['hint'])
-            f = (f'<a class="b" href="{e(u.group())}" target="_blank" rel="noopener">Freigabe einschalten</a>' if u else
-                 e(TS['hint']) or 'Folgt, sobald die Schritte darüber erledigt sind.')
-        rows.append(('Internetadresse', TS['funnel'], f))
+        run = time.time() - SEEN['t'] < 120
+        rows = [('Passwörter', not prob, prob or 'Beide sind festgelegt.'),
+                ('Verbindung zu Home Assistant', run, 'Aktiv.' if run else 'Installiere die Erweiterung „Dienstkalender“ und füge sie unter Einstellungen, Geräte &amp; Dienste hinzu.'),
+                ('Adresse', run and not prob, 'Eure Nabu-Casa-Adresse mit <b>/dienstkalender/</b> am Ende.')]
         li = ''.join(f'<li class="{"ok" if ok else ""}"><h2>{n}</h2><p>{x}</p></li>' for n, ok, x in rows)
         self.reply(200, f'''<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Dienstkalender</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="8">
 <style>body{{margin:0;padding:28px 18px;background:#111214;color:#f4f5f6;font:17px/1.5 system-ui,sans-serif}}main{{max-width:560px;margin:auto}}h1{{font-size:28px;margin:0 0 18px}}ol{{list-style:none;padding:0;margin:0;display:grid;gap:12px}}li{{background:#1b1d20;border-radius:16px;padding:16px 18px}}h2{{font-size:18px;margin:0}}h2::after{{content:" offen";color:#ffd84d;font-weight:500}}.ok h2::after{{content:" erledigt";color:#5fcf7c}}p{{margin:6px 0 0;color:#c9cdd4;overflow-wrap:anywhere}}a{{color:#6cc0ff}}.b{{display:inline-block;background:#ffd84d;color:#1b1700;font-weight:700;padding:11px 18px;border-radius:12px;text-decoration:none}}</style></head>
@@ -399,7 +337,7 @@ if __name__ == '__main__':
     os.makedirs(DATA, exist_ok=True)
     if setup_problem():
         print('Einrichtung:', setup_problem(), flush=True)
-    threading.Thread(target=tailscale_loop, daemon=True).start()
+    shutil.rmtree(os.path.join(DATA, 'tailscale'), ignore_errors=True)  # Reste aus Version 1.0 und 1.1
     threading.Thread(target=ThreadingHTTPServer(('0.0.0.0', STATUS_PORT), Status).serve_forever, daemon=True).start()
     print('Dienstkalender läuft.', flush=True)
-    ThreadingHTTPServer(('127.0.0.1', PORT), App).serve_forever()
+    ThreadingHTTPServer(('0.0.0.0', PORT), App).serve_forever()

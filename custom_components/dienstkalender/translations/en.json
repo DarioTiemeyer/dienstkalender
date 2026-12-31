@@ -1,0 +1,1 @@
+{"config": {"step": {"user": {"title": "Dienstkalender", "description": "Serves the calendar at /dienstkalender/. It has its own sign-in and gives no access to Home Assistant."}}, "abort": {"single_instance_allowed": "Already configured."}}}

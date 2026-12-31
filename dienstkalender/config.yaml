@@ -1,8 +1,8 @@
 name: Dienstkalender
-version: "1.1.0"
+version: "2.0.0"
 slug: dienstkalender
-description: Gemeinsamer Schichtkalender mit eigener Anmeldung und eigener Internetadresse
-url: https://tailscale.com/docs/features/tailscale-funnel
+description: Gemeinsamer Schichtkalender mit eigener Anmeldung, erreichbar über Home Assistant
+url: https://github.com/DarioTiemeyer/dienstkalender
 arch:
   - aarch64
   - amd64

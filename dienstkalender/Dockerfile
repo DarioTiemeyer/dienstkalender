@@ -1,5 +1,5 @@
 FROM alpine:3.22
-RUN apk add --no-cache python3 tailscale ca-certificates
+RUN apk add --no-cache python3
 COPY server.py /app/server.py
 COPY web /app/web
 WORKDIR /app

@@ -1,0 +1,13 @@
+{
+  "domain": "dienstkalender",
+  "name": "Dienstkalender",
+  "codeowners": ["@DarioTiemeyer"],
+  "config_flow": true,
+  "dependencies": ["http"],
+  "documentation": "https://github.com/DarioTiemeyer/dienstkalender",
+  "integration_type": "service",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/DarioTiemeyer/dienstkalender/issues",
+  "single_config_entry": true,
+  "version": "2.0.0"
+}

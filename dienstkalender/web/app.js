@@ -175,7 +175,7 @@ $('gear').onclick = () => { if (!can()) return; const N = S.conf.names || {};
    <p class="dim">Neue Zeiten gelten für Dienste, die du ab jetzt einträgst.</p>
    <button class="go" id="gG">Speichern</button>
    <h3>Daten</h3><p class="dim">Sichern lädt alle Einträge als Datei. Einlesen ergänzt den Kalender und ersetzt Monate und Termine, die in der Datei stehen.</p>
-   <a class="se lk" href="/api/export" download>Einträge sichern</a><button class="se" id="gI">Einträge einlesen</button><input type="file" id="gJf" hidden accept=".json,application/json"><p class="err" id="gE" role="alert" hidden></p>
+   <a class="se lk" href="api/export" download>Einträge sichern</a><button class="se" id="gI">Einträge einlesen</button><input type="file" id="gJf" hidden accept=".json,application/json"><p class="err" id="gE" role="alert" hidden></p>
    <button class="del" id="gO">Auf diesem Gerät abmelden</button>`);
   $('gI').onclick = () => $('gJf').click();
   $('gJf').onchange = async () => { const f = $('gJf').files[0]; if (!f) return; try { const n = await host.load(await f.text()); close(); toast(`${n} Einträge eingelesen`); } catch { $('gE').textContent = 'Die Datei ließ sich nicht einlesen. Nimm eine Datei, die aus dem Dienstkalender stammt.'; $('gE').hidden = false; } };
