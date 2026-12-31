@@ -48,9 +48,9 @@ const TYPES = [
 const inkOn = c => { const n = parseInt(c.slice(1), 16), l = (n >> 16) * .299 + (n >> 8 & 255) * .587 + (n & 255) * .114; return l > 125 ? '#15161a' : '#fff'; };
 const safeC = c => /^#[0-9a-f]{6}$/i.test(c) ? c : '#777777';
 
-/* Wagen 41 (oberer Streifenwagen) beginnt und endet in Früh, Spät und Nacht eine halbe Stunde früher */
-const early = t => isT(t) ? (m => p2(m / 60 | 0) + ':' + p2(m % 60))((min(t) + 1410) % 1440) : '';
-const times = (id, f) => { const t = typ(id), h = ['f', 's', 'n'].includes(id) && /(^|\D)41(\D|$)/.test(f || ''); return h ? [early(t.s), early(t.e)] : [t.s || '', t.e || '']; };
+/* In Früh, Spät und Nacht: Wagen 41 (oberer Streifenwagen) beginnt und endet eine halbe Stunde früher, der WDF beginnt eine Viertelstunde früher und endet normal */
+const early = (t, n) => isT(t) ? (m => p2(m / 60 | 0) + ':' + p2(m % 60))((min(t) + 1440 - n) % 1440) : '';
+const times = (id, f) => { const t = typ(id), h = ['f', 's', 'n'].includes(id), s = t.s || '', e = t.e || ''; return h && /(^|[^a-z])wdf([^a-z]|$)/i.test(f || '') ? [early(s, 15), e] : h && /(^|\D)41(\D|$)/.test(f || '') ? [early(s, 30), early(e, 30)] : [s, e]; };
 
 const S = { mon: {}, ev: {}, conf: {}, ist: {} };                 /* mon['2027-01-d'].d['05'] = [Dienst] */
 const PN = { ...DK.names, b: 'Beide' }, both = p => p === 'b' ? ['d', 'j'] : [p];
