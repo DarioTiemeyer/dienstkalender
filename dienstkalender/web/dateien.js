@@ -70,14 +70,16 @@ function sheet() {
   /* Dienstpläne: erst die Woche wählen; steht sie im Dateinamen, ist sie schon eingestellt */
   const weeks = F => {
     const M = mon(today()), O = weekList(), pick = (f, i) => { const m = /kw[\s_-]*(\d{1,2})(?!\d)/i.exec(f.name || ''); return m && O.filter(d => week(d) === +m[1]).sort((a, b) => Math.abs(diff(M, a)) - Math.abs(diff(M, b)))[0] || plus(M, i * 7); };
-    $('fW').innerHTML = F.map((f, i) => `<label>${F.length > 1 ? esc(f.name) : 'Welche Woche zeigt der Plan?'}<select id="fw${i}">${O.map(d => `<option value="${d}"${d === pick(f, i) ? ' selected' : ''}>${planName([d])}</option>`).join('')}</select></label>`).join('') + '<label class="ck" id="fO" hidden><input type="checkbox" id="fOc"><span id="fOt"></span></label><button class="go" id="fG">Ablegen</button><button class="se" id="fX">Abbrechen</button>';
+    $('fW').innerHTML = F.map((f, i) => `<label>${F.length > 1 ? esc(f.name) : 'Welche Woche zeigt der Plan?'}<select id="fw${i}">${O.map(d => `<option value="${d}"${d === pick(f, i) ? ' selected' : ''}>${planName([d])}</option>`).join('')}</select></label>`).join('') + '<div class="fw" id="fO" hidden><p id="fOt"></p>' + seg('fOc', [['b', 'Beide behalten'], ['r', 'Alten ersetzen']], 'b') + '<p class="dim" id="fOd"></p></div><button class="go" id="fG">Ablegen</button><button class="se" id="fX">Abbrechen</button>';
     $('fW').hidden = false; $('fB').hidden = true;
     /* Gibt es die Woche schon: ersetzen anbieten, sonst bleibt der alte Plan als älterer Stand */
     const names = () => F.map((f, i) => planName([$('fw' + i).value])), old = () => L.filter(x => x.kind === 'plan' && names().includes(x.name));
-    const look = () => { const O = old(); $('fO').hidden = !O.length; $('fOc').checked = false; $('fOt').textContent = `${[...new Set(O.map(x => x.name.split(',')[0]))].join(' und ')} liegt schon in der Ablage. Den alten Plan ersetzen`; };
+    const look = () => { const O = old(); $('fO').hidden = !O.length; const K = [...new Set(O.map(x => x.name.split(',')[0]))]; $('fOt').textContent = `${K.join(' und ')} ${K.length > 1 ? 'liegen' : 'liegt'} schon in der Ablage.`; };
+    const say = v => $('fOd').textContent = v === 'r' ? 'Der alte Plan wird endgültig gelöscht.' : 'Der alte Plan bleibt als „Älterer Stand“ erhalten.';
+    say('b'); segOn('fOc', say);
     look(); $('fW').onchange = e => { if (e.target.tagName === 'SELECT') look(); };
     const off = () => { $('fW').hidden = true; $('fB').hidden = false; };
-    $('fX').onclick = off; $('fG').onclick = () => { const N = names(), O = $('fOc').checked ? old() : []; off(); put(F, N, O); };
+    $('fX').onclick = off; $('fG').onclick = () => { const N = names(), O = segV('fOc') === 'r' ? old() : []; off(); put(F, N, O); };
   };
   const put = async (F, N, O = []) => {
     const k = kind, b = $('fB'), dup = [], keep = new Set(); b.disabled = true;
